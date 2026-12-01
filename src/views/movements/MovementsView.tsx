@@ -1,0 +1,490 @@
+'use client';
+
+import { Download, Plus } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { RoleGuard } from '@/components/auth/RoleGuard';
+import { DataTable } from '@/components/data-display/DataTable';
+import { DatePicker } from '@/components/ui/DatePicker';
+import { FieldError } from '@/components/ui/FieldError';
+import { Modal } from '@/components/ui/Modal';
+import { SearchInput } from '@/components/ui/SearchInput';
+import { useInventory } from '@/context/InventoryContext';
+import {
+  downloadCsv,
+  formatNumber,
+  formatThaiDate,
+  getTodayDateString,
+  MOVEMENT_TYPE_META,
+} from '@/lib/format';
+import { canPerformAction } from '@/lib/permissions';
+import { useHotkeyN } from '@/lib/useHotkeyN';
+import { useInventorySearch } from '@/lib/useInventorySearch';
+import { type FieldErrors, movementFormSchema, validateWithSchema } from '@/schemas';
+import type { MovementType, StockMovement } from '@/types/inventory';
+
+const TYPE_TABS: Array<{ id: string; label: string }> = [
+  { id: 'all', label: 'ทั้งหมด' },
+  { id: 'IN', label: 'รับเข้า (IN)' },
+  { id: 'OUT', label: 'เบิกออก (OUT)' },
+  { id: 'ADJUST', label: 'ปรับยอด (ADJUST)' },
+  { id: 'TRANSFER', label: 'โอนย้าย (TRANSFER)' },
+];
+
+export const MovementsView: React.FC = () => {
+  const {
+    activeInventory,
+    currentMembership,
+    products,
+    warehouses,
+    recordStockMovement,
+    showToast,
+  } = useInventory();
+
+  const [query, setQuery] = useState('');
+  const [filterType, setFilterType] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+
+  const { items: rawItems, isLoading } = useInventorySearch<StockMovement>({
+    scope: 'movements',
+    query,
+    type: filterType,
+  });
+
+  const items = useMemo(() => {
+    return rawItems.filter((m) => {
+      if (fromDate && m.movementDate < fromDate) return false;
+      if (toDate && m.movementDate > toDate) return false;
+      return true;
+    });
+  }, [rawItems, fromDate, toDate]);
+
+  const canIn = canPerformAction(currentMembership, 'stock_in');
+  const canOut = canPerformAction(currentMembership, 'stock_out');
+  const canAdjust = canPerformAction(currentMembership, 'stock_adjust');
+  const canAnyMovement = canIn || canOut || canAdjust;
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [productId, setProductId] = useState('');
+  const [type, setType] = useState<MovementType>('IN');
+  const [quantity, setQuantity] = useState('1');
+  const [adjustDirection, setAdjustDirection] = useState<'increase' | 'decrease'>('increase');
+  const [toWarehouseId, setToWarehouseId] = useState('');
+  const [unitCost, setUnitCost] = useState('');
+  const [referenceNo, setReferenceNo] = useState('');
+  const [note, setNote] = useState('');
+  const [movementDate, setMovementDate] = useState(getTodayDateString());
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const whMap = useMemo(() => new Map(warehouses.map((w) => [w.id, w])), [warehouses]);
+
+  const openCreateModal = useCallback(() => {
+    if (!canAnyMovement) return;
+    setProductId(products[0]?.id || '');
+    setType(canIn ? 'IN' : canOut ? 'OUT' : 'ADJUST');
+    setQuantity('1');
+    setAdjustDirection('increase');
+    setToWarehouseId(warehouses[0]?.id || '');
+    setUnitCost('');
+    setReferenceNo('');
+    setNote('');
+    setMovementDate(getTodayDateString());
+    setFieldErrors({});
+    setModalOpen(true);
+  }, [canAnyMovement, canIn, canOut, products, warehouses]);
+
+  useHotkeyN(!modalOpen && canAnyMovement, openCreateModal);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = validateWithSchema(movementFormSchema, {
+      productId,
+      type,
+      quantity: quantity.trim() === '' ? 0 : Number(quantity),
+      adjustDirection,
+      toWarehouseId: type === 'TRANSFER' ? toWarehouseId : undefined,
+      unitCost: unitCost.trim() !== '' ? Number(unitCost) : undefined,
+      referenceNo: referenceNo || undefined,
+      note: note || undefined,
+      movementDate,
+    });
+    if (!res.ok) {
+      setFieldErrors(res.fieldErrors);
+      showToast(res.firstError);
+      return;
+    }
+
+    const result = recordStockMovement(res.data);
+    if (!result.ok) {
+      showToast(result.error || 'บันทึกรายการไม่สำเร็จ');
+      return;
+    }
+    setModalOpen(false);
+  };
+
+  const handleExportCsv = () => {
+    const headers = ['วันที่', 'ประเภท', 'SKU', 'สินค้า', 'เปลี่ยน', 'ก่อน', 'หลัง', 'อ้างอิง', 'หมายเหตุ', 'ผู้บันทึก'];
+    const rows = items.map((m) => {
+      const prod = productMap.get(m.productId);
+      return [
+        m.movementDate,
+        m.type,
+        prod?.sku || '-',
+        prod?.name || '-',
+        m.quantityChange,
+        m.beforeQty,
+        m.afterQty,
+        m.referenceNo || '',
+        m.note || '',
+        m.createdBy,
+      ];
+    });
+    downloadCsv(`kitten-stock-movements-${getTodayDateString()}.csv`, headers, rows);
+    showToast('ส่งออกไฟล์ CSV ประวัติเคลื่อนไหวแล้ว');
+  };
+
+  return (
+    <div className="space-y-5 animate-ks-enter">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">รับเข้า - เบิกออก - ปรับยอด</h1>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+            สมุดบัญชีความเคลื่อนไหวสต็อกคลัง {activeInventory?.name} ({items.length} รายการ)
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <RoleGuard action="export_data">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="ks-btn-secondary px-3 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <Download size={14} />
+              ส่งออก CSV
+            </button>
+          </RoleGuard>
+          {canAnyMovement && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="ks-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={14} />
+              บันทึกรายการ
+              <kbd className="ks-kbd ml-1 hidden sm:inline">N</kbd>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="ks-card p-3.5 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            isLoading={isLoading}
+            placeholder="ค้นหาชื่อสินค้า, SKU, เลขบิล หรือผู้บันทึก..."
+            className="md:col-span-2"
+          />
+          <DatePicker value={fromDate} onChange={setFromDate} placeholder="ตั้งแต่วันที่" allowClear />
+          <DatePicker value={toDate} onChange={setToDate} placeholder="ถึงวันที่" allowClear />
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {TYPE_TABS.map((t) => {
+            const active = filterType === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setFilterType(t.id)}
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                  active
+                    ? 'bg-[var(--text-primary)] text-[var(--text-inverse)]'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <div className="ks-card p-10 text-center text-xs text-[var(--text-muted)]">
+          ไม่พบประวัติความเคลื่อนไหวตามเงื่อนไขที่เลือก
+        </div>
+      ) : (
+        <>
+          <DataTable
+            headers={[
+              { label: 'วันที่' },
+              { label: 'ประเภท' },
+              { label: 'สินค้า / SKU' },
+              { label: 'เปลี่ยนแปลง', align: 'right' },
+              { label: 'ยอดก่อน → หลัง', align: 'right' },
+              { label: 'อ้างอิง & ผู้บันทึก' },
+            ]}
+          >
+            {items.map((mov) => {
+              const prod = productMap.get(mov.productId);
+              const meta = MOVEMENT_TYPE_META[mov.type];
+              const destWh = mov.toWarehouseId ? whMap.get(mov.toWarehouseId)?.name : undefined;
+              return (
+                <tr key={mov.id} className="hover:bg-[var(--bg-subtle)] transition-colors">
+                  <td className="px-4 py-3 font-mono-num text-xs whitespace-nowrap">
+                    {formatThaiDate(mov.movementDate)}
+                  </td>
+                  <td className="px-3 py-3">
+                    <span className={`ks-badge ${meta.badgeClass}`}>{meta.shortLabel}</span>
+                  </td>
+                  <td className="px-3 py-3">
+                    <div className="font-medium text-sm">{prod?.name || 'สินค้าที่ถูกลบ'}</div>
+                    <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
+                      {prod?.sku || '-'}
+                      {destWh ? ` · โอนไป ${destWh}` : ''}
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono-num font-semibold">
+                    <span
+                      className={
+                        mov.quantityChange > 0
+                          ? 'text-[var(--pastel-sage-text)]'
+                          : mov.quantityChange < 0
+                          ? 'text-[var(--pastel-rose-text)]'
+                          : 'text-[var(--text-secondary)]'
+                      }
+                    >
+                      {mov.quantityChange > 0 ? `+${mov.quantityChange}` : mov.quantityChange}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-right font-mono-num text-xs text-[var(--text-secondary)]">
+                    {formatNumber(mov.beforeQty)} →{' '}
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {formatNumber(mov.afterQty)}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    <div className="font-mono-num text-[var(--text-primary)]">
+                      {mov.referenceNo || '-'}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[200px]">
+                      @{mov.createdBy}
+                      {mov.note ? ` · ${mov.note}` : ''}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </DataTable>
+
+          <div className="grid md:hidden grid-cols-1 gap-2.5">
+            {items.map((mov) => {
+              const prod = productMap.get(mov.productId);
+              const meta = MOVEMENT_TYPE_META[mov.type];
+              return (
+                <div key={mov.id} className="ks-card p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`ks-badge ${meta.badgeClass}`}>{meta.label}</span>
+                    <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                      {formatThaiDate(mov.movementDate)}
+                    </span>
+                  </div>
+                  <div className="text-sm font-medium">{prod?.name || 'สินค้าที่ถูกลบ'}</div>
+                  <div className="flex items-center justify-between text-xs font-mono-num pt-1 border-t border-[var(--border-hairline)]">
+                    <span>
+                      {formatNumber(mov.beforeQty)} → {formatNumber(mov.afterQty)}
+                    </span>
+                    <span className="font-semibold">
+                      {mov.quantityChange > 0 ? `+${mov.quantityChange}` : mov.quantityChange}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* Record Movement Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="บันทึกรายการเคลื่อนไหวสต็อก"
+        subtitle={`คลัง: ${activeInventory?.name}`}
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              ประเภทรายการ *
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'IN', label: 'รับเข้า', allowed: canIn },
+                  { id: 'OUT', label: 'เบิกออก', allowed: canOut },
+                  { id: 'ADJUST', label: 'ปรับยอด', allowed: canAdjust },
+                  { id: 'TRANSFER', label: 'โอนจุดเก็บ', allowed: canAdjust },
+                ] as const
+              )
+                .filter((opt) => opt.allowed)
+                .map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setType(opt.id)}
+                    className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
+                      type === opt.id
+                        ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--text-inverse)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              เลือกสินค้า *
+            </label>
+            <select
+              value={productId}
+              onChange={(e) => setProductId(e.target.value)}
+              className="ks-input text-xs sm:text-sm"
+            >
+              <option value="">— เลือกสินค้า —</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  [{p.sku}] {p.name} (คงเหลือ {p.stockQty} {p.unit})
+                </option>
+              ))}
+            </select>
+            <FieldError message={fieldErrors.productId} />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                จำนวน *
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className="ks-input font-mono-num"
+              />
+              <FieldError message={fieldErrors.quantity} />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                วันที่ทำรายการ *
+              </label>
+              <DatePicker value={movementDate} onChange={setMovementDate} />
+              <FieldError message={fieldErrors.movementDate} />
+            </div>
+          </div>
+
+          {type === 'ADJUST' && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                ทิศทางการปรับยอด
+              </label>
+              <select
+                value={adjustDirection}
+                onChange={(e) => setAdjustDirection(e.target.value as 'increase' | 'decrease')}
+                className="ks-input text-xs sm:text-sm"
+              >
+                <option value="increase">ปรับเพิ่ม (+)</option>
+                <option value="decrease">ปรับลด (-)</option>
+              </select>
+            </div>
+          )}
+
+          {type === 'TRANSFER' && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                ย้ายไปยังจุดจัดเก็บ
+              </label>
+              <select
+                value={toWarehouseId}
+                onChange={(e) => setToWarehouseId(e.target.value)}
+                className="ks-input text-xs sm:text-sm"
+              >
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                เลขที่อ้างอิง (PO / POS / ออเดอร์)
+              </label>
+              <input
+                type="text"
+                value={referenceNo}
+                onChange={(e) => setReferenceNo(e.target.value)}
+                placeholder="เช่น PO-2026-019"
+                className="ks-input font-mono-num"
+              />
+            </div>
+            {type === 'IN' && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ต้นทุนต่อหน่วยใหม่ (ถ้าเปลี่ยน)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={unitCost}
+                  onChange={(e) => setUnitCost(e.target.value)}
+                  placeholder="เว้นว่างเพื่อใช้ทุนเดิม"
+                  className="ks-input font-mono-num"
+                />
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              หมายเหตุ / เหตุผล
+            </label>
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="รายละเอียดเพิ่มเติม"
+              className="ks-input"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="ks-btn-secondary px-3.5 py-2 text-xs"
+            >
+              ยกเลิก
+            </button>
+            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
+              ยืนยันบันทึกความเคลื่อนไหว
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

@@ -1,0 +1,457 @@
+@import "tailwindcss";
+
+:root {
+  /* Warm Monochrome + Muted Spot Pastels (Light Mode) */
+  --bg-canvas: #f7f6f3;
+  --bg-surface: #ffffff;
+  --bg-subtle: #fbfbfa;
+  --bg-hover: #f1f0ec;
+  --bg-active: #e9e8e3;
+
+  --border-hairline: #e6e5e0;
+  --border-strong: #d4d3cd;
+
+  --text-primary: #141413;
+  --text-secondary: #6e6d68;
+  --text-muted: #9a9892;
+  --text-inverse: #ffffff;
+
+  --btn-primary-bg: #141413;
+  --btn-primary-hover: #2c2c2a;
+  --btn-primary-text: #ffffff;
+
+  /* Muted Spot Pastels */
+  --pastel-sage-bg: #edf3ec;
+  --pastel-sage-text: #2c6230;
+  --pastel-rose-bg: #fdebeb;
+  --pastel-rose-text: #9e2f2d;
+  --pastel-slate-bg: #e6f2fa;
+  --pastel-slate-text: #1d628f;
+  --pastel-ochre-bg: #fbf3db;
+  --pastel-ochre-text: #8c5d00;
+  --pastel-neutral-bg: #f1f0ec;
+  --pastel-neutral-text: #4d4c48;
+
+  /* Allocation & Progress Bars */
+  --bar-sage: #3b7a40;
+  --bar-slate: #2b6f9e;
+  --bar-ochre: #b57c14;
+  --bar-charcoal: #474642;
+  --bar-rose: #b83b39;
+
+  --font-sans: var(--font-jakarta), var(--font-thai), 'Plus Jakarta Sans', 'Noto Sans Thai', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: var(--font-instrument), 'Instrument Serif', Georgia, serif;
+  --font-mono: var(--font-jetbrains), 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+html.dark {
+  /* Soft Midnight Navy / Slate-Indigo Dark Mode (สีกรมท่านุ่มตา ไม่มืดทึบ) */
+  --bg-canvas: #161d2b;
+  --bg-surface: #1e2738;
+  --bg-subtle: #242f42;
+  --bg-hover: #2b384f;
+  --bg-active: #33425c;
+
+  --border-hairline: #303d54;
+  --border-strong: #425372;
+
+  --text-primary: #f1f5fb;
+  --text-secondary: #adbbd0;
+  --text-muted: #7f91ac;
+  --text-inverse: #161d2b;
+
+  --btn-primary-bg: #eef3fb;
+  --btn-primary-hover: #dbe5f4;
+  --btn-primary-text: #161d2b;
+
+  --pastel-sage-bg: #1b3532;
+  --pastel-sage-text: #75dbb1;
+  --pastel-rose-bg: #3a2534;
+  --pastel-rose-text: #f69aa2;
+  --pastel-slate-bg: #1e3654;
+  --pastel-slate-text: #84c5fa;
+  --pastel-ochre-bg: #393224;
+  --pastel-ochre-text: #f2c66d;
+  --pastel-neutral-bg: #2a364c;
+  --pastel-neutral-text: #c5d1e3;
+
+  --bar-sage: #5ec299;
+  --bar-slate: #62aef0;
+  --bar-ochre: #e0b052;
+  --bar-charcoal: #95a7c2;
+  --bar-rose: #e3717b;
+}
+
+/* Mobile-Native Platform Baseline */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  line-height: 1.55;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+button,
+a,
+[role="button"],
+.control-surface {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@layer base {
+  button:not(:disabled),
+  a[href],
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary,
+  label:has(input[type="checkbox"]:not(:disabled)),
+  label:has(input[type="radio"]:not(:disabled)),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="range"]:not(:disabled),
+  .control-surface {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+html.dark .ks-btn-primary kbd {
+  background-color: rgba(22, 29, 43, 0.14);
+}
+
+/* Typography & Utility Classes */
+.font-editorial {
+  font-family: var(--font-serif);
+  letter-spacing: -0.02em;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp Editorial Surfaces */
+.ks-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ks-card-interactive:hover {
+    border-color: var(--border-strong);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  }
+}
+
+.ks-btn-primary {
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-weight: 500;
+  transition: transform 100ms ease-out, background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ks-btn-primary:hover {
+    background-color: var(--btn-primary-hover);
+  }
+}
+
+.ks-btn-primary:active {
+  transform: scale(0.98);
+}
+
+.ks-btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  font-weight: 500;
+  transition: transform 100ms ease-out, background-color 150ms ease, border-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ks-btn-secondary:hover {
+    background-color: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+}
+
+.ks-btn-secondary:active {
+  transform: scale(0.98);
+  background-color: var(--bg-active);
+}
+
+.ks-btn-ghost {
+  background-color: transparent;
+  color: var(--text-secondary);
+  border-radius: 6px;
+  transition: transform 100ms ease-out, background-color 150ms ease, color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ks-btn-ghost:hover {
+    background-color: var(--bg-hover);
+    color: var(--text-primary);
+  }
+}
+
+.ks-btn-ghost:active {
+  transform: scale(0.97);
+  background-color: var(--bg-active);
+}
+
+@layer components {
+  .ks-input {
+    width: 100%;
+    background-color: var(--bg-subtle);
+    color: var(--text-primary);
+    border: 1px solid var(--border-hairline);
+    border-radius: 6px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.9375rem;
+    transition: border-color 150ms ease, background-color 150ms ease;
+    outline: none;
+  }
+
+  .ks-input:focus {
+    border-color: var(--text-primary);
+    background-color: var(--bg-surface);
+  }
+
+  .ks-input::placeholder {
+    color: var(--text-muted);
+  }
+}
+
+.ks-kbd {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+/* Muted Pastel Badges */
+.ks-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ks-badge-positive {
+  background-color: var(--pastel-sage-bg);
+  color: var(--pastel-sage-text);
+}
+
+.ks-badge-danger {
+  background-color: var(--pastel-rose-bg);
+  color: var(--pastel-rose-text);
+}
+
+.ks-badge-info {
+  background-color: var(--pastel-slate-bg);
+  color: var(--pastel-slate-text);
+}
+
+.ks-badge-warning {
+  background-color: var(--pastel-ochre-bg);
+  color: var(--pastel-ochre-text);
+}
+
+.ks-badge-neutral {
+  background-color: var(--pastel-neutral-bg);
+  color: var(--pastel-neutral-text);
+}
+
+/* Safe area helpers */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.sheet-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@keyframes ksFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-ks-enter {
+  animation: ksFadeUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ks-enter {
+    animation: none;
+  }
+}
+
+/* Clean minimal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+/* Minimalist Editorial Calendar (react-day-picker) matching Kitten Stock tokens */
+.ks-rdp {
+  --rdp-accent-color: #2b6f9e;
+  --rdp-accent-background-color: var(--pastel-slate-bg);
+  --rdp-day-height: 36px;
+  --rdp-day-width: 36px;
+  --rdp-day_button-height: 34px;
+  --rdp-day_button-width: 34px;
+  --rdp-day_button-border-radius: 8px;
+  --rdp-selected-border: 1px solid transparent;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+html.dark .ks-rdp {
+  --rdp-accent-color: #62aef0;
+}
+
+.ks-rdp .rdp-month_caption {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  padding: 2px 4px 8px;
+}
+
+.ks-rdp .rdp-weekdays {
+  background-color: var(--bg-subtle);
+  border-radius: 6px;
+}
+
+.ks-rdp .rdp-weekday {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 6px 0;
+}
+
+.ks-rdp .rdp-weekday:first-child,
+.ks-rdp .rdp-weekday:last-child {
+  color: var(--pastel-rose-text);
+}
+
+.ks-rdp .rdp-day_button {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.ks-rdp .rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ks-rdp .rdp-selected .rdp-day_button {
+  background-color: var(--rdp-accent-color);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(43, 111, 158, 0.32);
+}
+
+html.dark .ks-rdp .rdp-selected .rdp-day_button {
+  color: #161d2b;
+  box-shadow: 0 2px 10px rgba(98, 174, 240, 0.28);
+}
+
+.ks-rdp .rdp-today:not(.rdp-selected) .rdp-day_button {
+  background-color: var(--pastel-slate-bg);
+  color: var(--pastel-slate-text);
+  border: 1px solid var(--border-strong);
+  font-weight: 600;
+}
+
+.ks-rdp .rdp-outside {
+  opacity: 0.35;
+}
+
+.ks-rdp .rdp-nav {
+  gap: 4px;
+}
+
+.ks-rdp .rdp-button_previous,
+.ks-rdp .rdp-button_next {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ks-rdp .rdp-button_previous:hover,
+.ks-rdp .rdp-button_next:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}

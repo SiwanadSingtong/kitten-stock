@@ -1,0 +1,403 @@
+'use client';
+
+import { MapPin, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { RoleGuard } from '@/components/auth/RoleGuard';
+import { FieldError } from '@/components/ui/FieldError';
+import { Modal } from '@/components/ui/Modal';
+import { useInventory } from '@/context/InventoryContext';
+import { PASTEL_TONE_META } from '@/lib/format';
+import {
+  categoryFormSchema,
+  type FieldErrors,
+  validateWithSchema,
+  warehouseFormSchema,
+} from '@/schemas';
+import type { CategoryItem, PastelTone, WarehouseLocation } from '@/types/inventory';
+
+export const CategoriesView: React.FC = () => {
+  const {
+    activeInventory,
+    categories,
+    warehouses,
+    products,
+    saveCategory,
+    deleteCategory,
+    saveWarehouse,
+    deleteWarehouse,
+  } = useInventory();
+
+  // Category Modal State
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<CategoryItem | null>(null);
+  const [catName, setCatName] = useState('');
+  const [catCode, setCatCode] = useState('');
+  const [catColor, setCatColor] = useState<PastelTone>('sage');
+  const [catDesc, setCatDesc] = useState('');
+  const [catErrors, setCatErrors] = useState<FieldErrors>({});
+
+  // Warehouse Modal State
+  const [whModalOpen, setWhModalOpen] = useState(false);
+  const [editingWh, setEditingWh] = useState<WarehouseLocation | null>(null);
+  const [whName, setWhName] = useState('');
+  const [whCode, setWhCode] = useState('');
+  const [whAddress, setWhAddress] = useState('');
+  const [whDefault, setWhDefault] = useState(false);
+  const [whErrors, setWhErrors] = useState<FieldErrors>({});
+
+  const catCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      if (p.categoryId) map.set(p.categoryId, (map.get(p.categoryId) || 0) + 1);
+    }
+    return map;
+  }, [products]);
+
+  const whCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      if (p.warehouseId) map.set(p.warehouseId, (map.get(p.warehouseId) || 0) + 1);
+    }
+    return map;
+  }, [products]);
+
+  const openCatModal = (item?: CategoryItem) => {
+    setEditingCat(item || null);
+    setCatName(item?.name || '');
+    setCatCode(item?.code || '');
+    setCatColor(item?.color || 'sage');
+    setCatDesc(item?.description || '');
+    setCatErrors({});
+    setCatModalOpen(true);
+  };
+
+  const handleSaveCat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = validateWithSchema(categoryFormSchema, {
+      name: catName,
+      code: catCode.toUpperCase(),
+      color: catColor,
+      description: catDesc || undefined,
+    });
+    if (!res.ok) {
+      setCatErrors(res.fieldErrors);
+      return;
+    }
+    saveCategory({ id: editingCat?.id, ...res.data });
+    setCatModalOpen(false);
+  };
+
+  const openWhModal = (item?: WarehouseLocation) => {
+    setEditingWh(item || null);
+    setWhName(item?.name || '');
+    setWhCode(item?.code || '');
+    setWhAddress(item?.address || '');
+    setWhDefault(Boolean(item?.isDefault));
+    setWhErrors({});
+    setWhModalOpen(true);
+  };
+
+  const handleSaveWh = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = validateWithSchema(warehouseFormSchema, {
+      name: whName,
+      code: whCode.toUpperCase(),
+      address: whAddress || undefined,
+      isDefault: whDefault,
+    });
+    if (!res.ok) {
+      setWhErrors(res.fieldErrors);
+      return;
+    }
+    saveWarehouse({ id: editingWh?.id, ...res.data });
+    setWhModalOpen(false);
+  };
+
+  return (
+    <div className="space-y-6 animate-ks-enter">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">หมวดหมู่ &amp; จุดจัดเก็บ</h1>
+        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          จัดระเบียบสินค้าและโซนวางของภายในคลัง {activeInventory?.name}
+        </p>
+      </div>
+
+      {/* Categories Section */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold inline-flex items-center gap-2">
+            <Tags size={15} />
+            หมวดหมู่สินค้า ({categories.length})
+          </h2>
+          <RoleGuard action="manage_categories">
+            <button
+              type="button"
+              onClick={() => openCatModal()}
+              className="ks-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={13} />
+              เพิ่มหมวดหมู่
+            </button>
+          </RoleGuard>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {categories.map((cat) => (
+            <div key={cat.id} className="ks-card p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`ks-badge ${PASTEL_TONE_META[cat.color].badgeClass}`}>
+                    {cat.code}
+                  </span>
+                  <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                    {catCountMap.get(cat.id) || 0} SKU
+                  </span>
+                </div>
+                <div className="mt-2 font-semibold text-sm">{cat.name}</div>
+                {cat.description && (
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{cat.description}</p>
+                )}
+              </div>
+
+              <RoleGuard action="manage_categories">
+                <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
+                  <button
+                    type="button"
+                    onClick={() => openCatModal(cat)}
+                    className="ks-btn-ghost p-1.5"
+                    aria-label="แก้ไขหมวดหมู่"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`ลบหมวดหมู่ "${cat.name}"?`)) deleteCategory(cat.id);
+                    }}
+                    className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                    aria-label="ลบหมวดหมู่"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </RoleGuard>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Warehouses / Storage Zones Section */}
+      <section className="space-y-3 pt-2 border-t border-[var(--border-hairline)]">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold inline-flex items-center gap-2">
+            <MapPin size={15} />
+            จุดจัดเก็บ / โซนวางสินค้า ({warehouses.length})
+          </h2>
+          <RoleGuard action="manage_categories">
+            <button
+              type="button"
+              onClick={() => openWhModal()}
+              className="ks-btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
+            >
+              <Plus size={13} />
+              เพิ่มจุดจัดเก็บ
+            </button>
+          </RoleGuard>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {warehouses.map((wh) => (
+            <div key={wh.id} className="ks-card p-4 flex flex-col justify-between gap-3">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-num text-xs font-semibold px-2 py-0.5 rounded bg-[var(--bg-active)]">
+                    {wh.code}
+                  </span>
+                  <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                    {whCountMap.get(wh.id) || 0} SKU
+                  </span>
+                </div>
+                <div className="mt-2 font-semibold text-sm flex items-center gap-2">
+                  {wh.name}
+                  {wh.isDefault && <span className="ks-badge ks-badge-info">ค่าเริ่มต้น</span>}
+                </div>
+                {wh.address && (
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{wh.address}</p>
+                )}
+              </div>
+
+              <RoleGuard action="manage_categories">
+                <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
+                  <button
+                    type="button"
+                    onClick={() => openWhModal(wh)}
+                    className="ks-btn-ghost p-1.5"
+                    aria-label="แก้ไขจุดจัดเก็บ"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`ลบจุดจัดเก็บ "${wh.name}"?`)) deleteWarehouse(wh.id);
+                    }}
+                    className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                    aria-label="ลบจุดจัดเก็บ"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </RoleGuard>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Category Modal */}
+      <Modal
+        open={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        title={editingCat ? 'แก้ไขหมวดหมู่สินค้า' : 'เพิ่มหมวดหมู่สินค้า'}
+      >
+        <form onSubmit={handleSaveCat} className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2">
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                ชื่อหมวดหมู่ *
+              </label>
+              <input
+                type="text"
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                className="ks-input"
+              />
+              <FieldError message={catErrors.name} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                รหัสย่อ *
+              </label>
+              <input
+                type="text"
+                value={catCode}
+                onChange={(e) => setCatCode(e.target.value.toUpperCase())}
+                placeholder="FOOD"
+                className="ks-input font-mono-num uppercase"
+              />
+              <FieldError message={catErrors.code} />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              โทนสีป้าย (Pastel Badge)
+            </label>
+            <div className="flex items-center gap-2 flex-wrap">
+              {(Object.keys(PASTEL_TONE_META) as PastelTone[]).map((tone) => (
+                <button
+                  key={tone}
+                  type="button"
+                  onClick={() => setCatColor(tone)}
+                  className={`ks-badge ${PASTEL_TONE_META[tone].badgeClass} ${
+                    catColor === tone ? 'ring-2 ring-[var(--text-primary)]' : 'opacity-70'
+                  }`}
+                >
+                  {PASTEL_TONE_META[tone].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              คำอธิบาย
+            </label>
+            <input
+              type="text"
+              value={catDesc}
+              onChange={(e) => setCatDesc(e.target.value)}
+              className="ks-input"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+            <button type="button" onClick={() => setCatModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
+              ยกเลิก
+            </button>
+            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
+              บันทึกหมวดหมู่
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Warehouse Modal */}
+      <Modal
+        open={whModalOpen}
+        onClose={() => setWhModalOpen(false)}
+        title={editingWh ? 'แก้ไขจุดจัดเก็บ' : 'เพิ่มจุดจัดเก็บ / โซนใหม่'}
+      >
+        <form onSubmit={handleSaveWh} className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2">
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                ชื่อจุดจัดเก็บ *
+              </label>
+              <input
+                type="text"
+                value={whName}
+                onChange={(e) => setWhName(e.target.value)}
+                className="ks-input"
+              />
+              <FieldError message={whErrors.name} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                รหัสโซน *
+              </label>
+              <input
+                type="text"
+                value={whCode}
+                onChange={(e) => setWhCode(e.target.value.toUpperCase())}
+                placeholder="ZONE-C"
+                className="ks-input font-mono-num uppercase"
+              />
+              <FieldError message={whErrors.code} />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              ตำแหน่ง / รายละเอียด
+            </label>
+            <input
+              type="text"
+              value={whAddress}
+              onChange={(e) => setWhAddress(e.target.value)}
+              className="ks-input"
+            />
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={whDefault}
+              onChange={(e) => setWhDefault(e.target.checked)}
+              className="h-4 w-4 rounded accent-[var(--text-primary)]"
+            />
+            ตั้งเป็นจุดจัดเก็บค่าเริ่มต้นเมื่อเพิ่มสินค้าใหม่
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+            <button type="button" onClick={() => setWhModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
+              ยกเลิก
+            </button>
+            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
+              บันทึกจุดจัดเก็บ
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};
