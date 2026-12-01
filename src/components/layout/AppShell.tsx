@@ -164,9 +164,23 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
         },
       ],
     },
+    {
+      groupLabel: 'ระบบ & การตั้งค่า',
+      items: [
+        {
+          id: 'settings',
+          href: '/settings',
+          label: 'ตั้งค่า & สมาชิก',
+          shortLabel: 'ตั้งค่า',
+          hotkey: '7',
+          icon: Settings,
+        },
+      ],
+    },
   ];
 
   const flatNavItems = navGroups.flatMap((g) => g.items);
+  const mobileNavItems = flatNavItems.filter((item) => item.id !== 'settings');
 
   const isRouteActive = (href: string) => {
     if (href === '/') return pathname === '/';
@@ -285,7 +299,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
 
         {/* Primary Navigation */}
         <nav
-          className={`flex-1 py-1 space-y-3.5 overflow-y-auto overflow-x-hidden ${
+          className={`flex-1 min-h-0 py-1 space-y-3.5 overflow-y-auto overflow-x-hidden overscroll-contain ${
             collapsed ? 'px-2.5' : 'px-3'
           }`}
           aria-label="เมนูหลัก"
@@ -365,24 +379,13 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           )}
 
           {!collapsed && (
-            <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2.5">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold font-mono-num truncate">
-                  @{authUser?.username || 'kitten_owner'}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] truncate">
-                  {roleBadge ? roleBadge.label : 'โหมด Local Demo'}
-                </div>
+            <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2.5">
+              <div className="text-xs font-semibold font-mono-num truncate">
+                @{authUser?.username || 'kitten_owner'}
               </div>
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                title="ออกจากระบบ"
-                aria-label="ออกจากระบบ"
-                className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)] shrink-0"
-              >
-                <LogOut size={16} />
-              </button>
+              <div className="text-[11px] text-[var(--text-muted)] truncate">
+                {roleBadge ? roleBadge.label : 'โหมด Local Demo'}
+              </div>
             </div>
           )}
 
@@ -391,22 +394,18 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
               collapsed ? 'flex-col gap-1.5' : 'justify-between gap-1.5'
             }`}
           >
-            <RoleGuard tab="settings">
-              <Link
-                href="/settings"
-                title="ตั้งค่า & สิทธิ์สมาชิก"
-                className={`inline-flex items-center rounded-md text-xs font-medium transition-colors ${
-                  collapsed ? 'justify-center p-2.5' : 'flex-1 gap-2 px-2.5 py-2'
-                } ${
-                  isRouteActive('/settings')
-                    ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-semibold'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Settings size={18} />
-                {!collapsed && <span className="whitespace-nowrap">ตั้งค่า & สมาชิก</span>}
-              </Link>
-            </RoleGuard>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              title="ออกจากระบบ"
+              aria-label="ออกจากระบบ"
+              className={`inline-flex items-center rounded-md text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--pastel-rose-text)] transition-colors ${
+                collapsed ? 'justify-center p-2.5' : 'flex-1 gap-2 px-2.5 py-2'
+              }`}
+            >
+              <LogOut size={18} />
+              {!collapsed && <span className="whitespace-nowrap">ออกจากระบบ</span>}
+            </button>
 
             <button
               type="button"
@@ -490,7 +489,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-safe"
       >
         <div className="grid grid-cols-6 h-15 px-0.5">
-          {flatNavItems.map((item) => {
+          {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = isRouteActive(item.href);
             return (
