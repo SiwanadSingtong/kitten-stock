@@ -20,10 +20,11 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
-import { formatCompactCurrency, formatCurrency, getProductStockHealth } from '@/lib/format';
+import { formatCompactCurrency, getProductStockHealth } from '@/lib/format';
 import { canPerformAction, ROLE_META } from '@/lib/permissions';
 import type { NavTab } from '@/types/inventory';
 
@@ -75,6 +76,19 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
       return next;
     });
   };
+
+  // Prevent mouse wheel from incrementing/decrementing focused number inputs
+  useEffect(() => {
+    const handleWheel = (e: WheelEvent) => {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement && active.type === 'number') {
+        e.preventDefault();
+        active.blur();
+      }
+    };
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, []);
 
   const lowOrOutCount = useMemo(() => {
     return products.filter((p) => {
@@ -194,50 +208,57 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={`relative hidden lg:flex lg:shrink-0 lg:flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] sticky top-0 h-[100dvh] transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          collapsed ? 'lg:w-[5rem]' : 'lg:w-64'
+          collapsed ? 'lg:w-[4.5rem]' : 'lg:w-60'
         }`}
       >
         {/* Edge-Mounted Collapse / Expand Toggle */}
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          title={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
-          aria-label={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
-          aria-expanded={!collapsed}
-          className="flex items-center justify-center absolute -right-3.5 top-6 z-20 h-7 w-7 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-sm hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-        >
-          {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
-        </button>
+        <div className="absolute -right-3.5 top-5 z-20">
+          <Tooltip
+            content={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
+            side="right"
+          >
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
+              aria-expanded={!collapsed}
+              className="flex items-center justify-center h-7 w-7 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-sm hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            >
+              {collapsed ? <PanelLeftOpen size={13} /> : <PanelLeftClose size={13} />}
+            </button>
+          </Tooltip>
+        </div>
 
         {/* Brand Header */}
         <div
-          className={`pt-5 pb-3.5 flex items-center ${
-            collapsed ? 'justify-center px-2' : 'justify-between px-4'
+          className={`pt-4 pb-2.5 flex items-center ${
+            collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
           }`}
         >
-          <Link
-            href="/"
-            title="KITTEN — Stock & Inventory"
-            className={`flex items-center min-w-0 ${collapsed ? 'justify-center' : 'gap-2.5'}`}
-          >
-            <img
-              src="/icon.svg"
-              alt="Kitten Stock"
-              width={36}
-              height={36}
-              className="h-9 w-9 shrink-0"
-            />
-            {!collapsed && (
-              <div className="min-w-0">
-                <div className="font-editorial text-2xl leading-none tracking-tight whitespace-nowrap">
-                  KITTEN
+          <Tooltip content="KITTEN — Stock & Inventory" side="right" disabled={!collapsed}>
+            <Link
+              href="/"
+              className={`flex items-center min-w-0 ${collapsed ? 'justify-center' : 'gap-2'}`}
+            >
+              <img
+                src="/icon.svg"
+                alt="Kitten Stock"
+                width={30}
+                height={30}
+                className="h-7.5 w-7.5 shrink-0"
+              />
+              {!collapsed && (
+                <div className="min-w-0">
+                  <div className="font-editorial text-xl leading-none tracking-tight whitespace-nowrap">
+                    KITTEN
+                  </div>
+                  <div className="text-[9.5px] uppercase tracking-[0.14em] text-[var(--text-muted)] mt-0.5 whitespace-nowrap">
+                    Stock Vault
+                  </div>
                 </div>
-                <div className="text-[10.5px] uppercase tracking-[0.14em] text-[var(--text-muted)] mt-0.5 whitespace-nowrap">
-                  Stock Vault
-                </div>
-              </div>
-            )}
-          </Link>
+              )}
+            </Link>
+          </Tooltip>
 
           {!collapsed && (
             <span
@@ -245,73 +266,80 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 syncStatus === 'synced' ? 'ks-badge-positive' : 'ks-badge-neutral'
               }`}
             >
-              {syncStatus === 'synced' && <CloudCheck size={12} />}
+              {syncStatus === 'synced' && <CloudCheck size={11} />}
               {syncStatus === 'synced' ? 'Synced' : 'Local'}
             </span>
           )}
         </div>
 
         {/* Inventory Switcher Popup Trigger */}
-        <div className={collapsed ? 'px-3 mb-2.5' : 'px-4 mb-2.5'}>
-          <button
-            type="button"
-            onClick={() => setInventorySwitcherOpen(true)}
-            title={`เลือกคลังสินค้า (ปัจจุบัน: ${activeInventory?.name || '-'})`}
-            className={`w-full flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] transition-colors text-left ${
-              collapsed ? 'justify-center p-2.5' : 'justify-between gap-2 px-3 py-2.5'
-            }`}
+        <div className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2'}>
+          <Tooltip
+            content={`เลือกคลังสินค้า (${activeInventory?.name || '-'})`}
+            side="right"
+            disabled={!collapsed}
+            className="w-full flex"
           >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Building2 size={17} className="shrink-0 text-[var(--text-secondary)]" />
-              {!collapsed && (
-                <span className="min-w-0">
-                  <span className="block text-xs font-semibold text-[var(--text-primary)] truncate">
-                    {activeInventory?.name || 'เลือกคลังสินค้า'}
+            <button
+              type="button"
+              onClick={() => setInventorySwitcherOpen(true)}
+              className={`w-full flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] transition-colors text-left ${
+                collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-2.5 py-2'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Building2 size={15} className="shrink-0 text-[var(--text-secondary)]" />
+                {!collapsed && (
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-[var(--text-primary)] truncate">
+                      {activeInventory?.name || 'เลือกคลังสินค้า'}
+                    </span>
+                    <span className="block text-[10px] text-[var(--text-muted)] truncate">
+                      {activeInventory?.code} · {inventories.length} คลัง
+                      {roleBadge ? ` · ${currentMembership?.role}` : ''}
+                    </span>
                   </span>
-                  <span className="block text-[11px] text-[var(--text-muted)] truncate">
-                    {activeInventory?.code} · {inventories.length} คลัง
-                    {roleBadge ? ` · ${currentMembership?.role}` : ''}
-                  </span>
-                </span>
-              )}
-            </span>
-            {!collapsed && <ChevronsUpDown size={15} className="shrink-0 text-[var(--text-muted)]" />}
-          </button>
+                )}
+              </span>
+              {!collapsed && <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-muted)]" />}
+            </button>
+          </Tooltip>
         </div>
 
         {/* Search Trigger */}
-        <div className={collapsed ? 'px-3 mb-2.5' : 'px-4 mb-3'}>
-          <button
-            type="button"
-            onClick={onOpenSearch}
-            title="ค้นหาทั้งคลัง (Ctrl + K)"
-            className={`w-full flex items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors ${
-              collapsed ? 'justify-center p-2.5' : 'justify-between gap-2 px-3 py-2.5'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2">
-              <Search size={16} className="shrink-0" />
-              {!collapsed && <span className="whitespace-nowrap">ค้นหาสินค้า / SKU...</span>}
-            </span>
-            {!collapsed && <kbd className="ks-kbd">Ctrl K</kbd>}
-          </button>
+        <div className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2.5'}>
+          <Tooltip content="ค้นหาทั้งคลัง (Ctrl + K)" side="right" disabled={!collapsed} className="w-full flex">
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              className={`w-full flex items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors ${
+                collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-2.5 py-1.5'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Search size={14} className="shrink-0" />
+                {!collapsed && <span className="whitespace-nowrap">ค้นหาสินค้า / SKU...</span>}
+              </span>
+              {!collapsed && <kbd className="ks-kbd">Ctrl K</kbd>}
+            </button>
+          </Tooltip>
         </div>
 
         {/* Primary Navigation */}
         <nav
-          className={`flex-1 min-h-0 py-1 space-y-3.5 overflow-y-auto overflow-x-hidden overscroll-contain ${
-            collapsed ? 'px-2.5' : 'px-3'
+          className={`flex-1 min-h-0 py-1 space-y-2.5 overflow-y-auto overflow-x-hidden overscroll-contain ${
+            collapsed ? 'px-2' : 'px-2.5'
           }`}
           aria-label="เมนูหลัก"
         >
           {navGroups.map((group) => (
-            <div key={group.groupLabel} className="space-y-1">
+            <div key={group.groupLabel} className="space-y-0.5">
               {!collapsed ? (
-                <div className="px-3 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">
+                <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">
                   {group.groupLabel}
                 </div>
               ) : (
-                <div className="mx-2 my-1.5 h-px bg-[var(--border-hairline)]" />
+                <div className="mx-2 my-1 h-px bg-[var(--border-hairline)]" />
               )}
 
               {group.items.map((item) => {
@@ -319,38 +347,44 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 const active = isRouteActive(item.href);
                 return (
                   <RoleGuard key={item.id} tab={item.id}>
-                    <Link
-                      href={item.href}
-                      title={`${item.label} (Alt + ${item.hotkey})`}
-                      className={`relative w-full flex items-center rounded-md text-sm transition-colors ${
-                        collapsed ? 'justify-center py-2.5 px-2' : 'justify-between px-3 py-2.5'
-                      } ${
-                        active
-                          ? 'bg-[var(--bg-active)] font-semibold text-[var(--text-primary)]'
-                          : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                      }`}
+                    <Tooltip
+                      content={`${item.label} (Alt + ${item.hotkey})`}
+                      side="right"
+                      disabled={!collapsed}
+                      className="w-full flex"
                     >
-                      <span className="inline-flex items-center gap-2.5 min-w-0">
-                        <Icon size={19} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </span>
-
-                      {!collapsed && typeof item.count === 'number' && item.count > 0 && (
-                        <span
-                          className={`font-mono-num text-xs shrink-0 ${
-                            item.urgent
-                              ? 'ks-badge ks-badge-warning px-1.5 py-0 text-[10.5px]'
-                              : 'text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {item.count}
+                      <Link
+                        href={item.href}
+                        className={`relative w-full flex items-center rounded-md text-[13px] transition-colors ${
+                          collapsed ? 'justify-center py-2 px-2' : 'justify-between px-2.5 py-1.5'
+                        } ${
+                          active
+                            ? 'bg-[var(--bg-active)] font-semibold text-[var(--text-primary)]'
+                            : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <Icon size={16} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
+                          {!collapsed && <span className="truncate">{item.label}</span>}
                         </span>
-                      )}
 
-                      {collapsed && item.urgent && (
-                        <span className="absolute top-2 right-2.5 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
-                      )}
-                    </Link>
+                        {!collapsed && typeof item.count === 'number' && item.count > 0 && (
+                          <span
+                            className={`font-mono-num text-[11px] shrink-0 ${
+                              item.urgent
+                                ? 'ks-badge ks-badge-warning px-1.5 py-0 text-[10px]'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {item.count}
+                          </span>
+                        )}
+
+                        {collapsed && item.urgent && (
+                          <span className="absolute top-1.5 right-2 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
+                        )}
+                      </Link>
+                    </Tooltip>
                   </RoleGuard>
                 );
               })}
@@ -358,64 +392,52 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           ))}
         </nav>
 
-        {/* Bottom Sidebar Summary & Controls */}
+        {/* Bottom Sidebar User & Controls */}
         <div
-          className={`border-t border-[var(--border-hairline)] space-y-2.5 ${
-            collapsed ? 'p-2.5' : 'p-4'
+          className={`border-t border-[var(--border-hairline)] space-y-2 ${
+            collapsed ? 'p-2' : 'p-3'
           }`}
         >
           {!collapsed && (
-            <Link
-              href="/products"
-              className="block w-full text-left rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-3 hover:border-[var(--border-strong)] transition-colors"
-            >
-              <div className="text-xs text-[var(--text-secondary)]">
-                {canViewCost ? 'มูลค่าสต็อกตามทุน' : 'มูลค่าสต็อกราคาขาย'}
-              </div>
-              <div className="mt-0.5 text-lg font-semibold font-mono-num tracking-tight">
-                {formatCurrency(canViewCost ? totalCostValue : totalRetailValue)}
-              </div>
-            </Link>
-          )}
-
-          {!collapsed && (
-            <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2.5">
+            <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-2">
               <div className="text-xs font-semibold font-mono-num truncate">
                 @{authUser?.username || 'kitten_owner'}
               </div>
-              <div className="text-[11px] text-[var(--text-muted)] truncate">
+              <div className="text-[10.5px] text-[var(--text-muted)] truncate">
                 {roleBadge ? roleBadge.label : 'โหมด Local Demo'}
               </div>
             </div>
           )}
 
           <div
-            className={`flex items-center pt-1.5 border-t border-[var(--border-hairline)] ${
-              collapsed ? 'flex-col gap-1.5' : 'justify-between gap-1.5'
+            className={`flex items-center pt-1 border-t border-[var(--border-hairline)] ${
+              collapsed ? 'flex-col gap-1' : 'justify-between gap-1'
             }`}
           >
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              title="ออกจากระบบ"
-              aria-label="ออกจากระบบ"
-              className={`inline-flex items-center rounded-md text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--pastel-rose-text)] transition-colors ${
-                collapsed ? 'justify-center p-2.5' : 'flex-1 gap-2 px-2.5 py-2'
-              }`}
-            >
-              <LogOut size={18} />
-              {!collapsed && <span className="whitespace-nowrap">ออกจากระบบ</span>}
-            </button>
+            <Tooltip content="ออกจากระบบ" side={collapsed ? 'right' : 'top'} className={collapsed ? 'inline-flex' : 'flex-1 flex'}>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                aria-label="ออกจากระบบ"
+                className={`inline-flex items-center rounded-md text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--pastel-rose-text)] transition-colors ${
+                  collapsed ? 'justify-center p-2' : 'flex-1 gap-2 px-2.5 py-1.5'
+                }`}
+              >
+                <LogOut size={16} />
+                {!collapsed && <span className="whitespace-nowrap">ออกจากระบบ</span>}
+              </button>
+            </Tooltip>
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="สลับโหมดสีสว่าง/มืด"
-              title="สลับโหมดสว่าง / มืด"
-              className="ks-btn-ghost p-2.5"
-            >
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
+            <Tooltip content={theme === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'} side={collapsed ? 'right' : 'top'}>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label="สลับโหมดสีสว่าง/มืด"
+                className="ks-btn-ghost p-2"
+              >
+                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+            </Tooltip>
           </div>
         </div>
       </aside>

@@ -639,8 +639,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   // Categories, Warehouses, Suppliers CRUD
   const saveCategory: InventoryContextValue['saveCategory'] = useCallback(
     (input) => {
-      if (!effectiveInventoryId) return;
+      if (!effectiveInventoryId) return undefined;
       const now = new Date().toISOString();
+      const id = input.id ?? createId('cat');
       commitStore((prev) => ({
         ...prev,
         categories: input.id
@@ -648,11 +649,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               c.id === input.id ? { ...c, ...input, updatedAt: now } : c
             )
           : [
-              { ...input, id: createId('cat'), inventoryId: effectiveInventoryId, updatedAt: now },
+              { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now },
               ...prev.categories,
             ],
       }));
       showToast(input.id ? 'อัปเดตหมวดหมู่แล้ว' : 'เพิ่มหมวดหมู่สินค้าแล้ว');
+      return id;
     },
     [commitStore, effectiveInventoryId, showToast]
   );
@@ -673,8 +675,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const saveWarehouse: InventoryContextValue['saveWarehouse'] = useCallback(
     (input) => {
-      if (!effectiveInventoryId) return;
+      if (!effectiveInventoryId) return undefined;
       const now = new Date().toISOString();
+      const id = input.id ?? createId('wh');
       commitStore((prev) => ({
         ...prev,
         warehouses: input.id
@@ -682,11 +685,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               w.id === input.id ? { ...w, ...input, updatedAt: now } : w
             )
           : [
-              { ...input, id: createId('wh'), inventoryId: effectiveInventoryId, updatedAt: now },
+              { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now },
               ...prev.warehouses,
             ],
       }));
       showToast(input.id ? 'อัปเดตจุดจัดเก็บแล้ว' : 'เพิ่มจุดจัดเก็บใหม่แล้ว');
+      return id;
     },
     [commitStore, effectiveInventoryId, showToast]
   );
@@ -707,8 +711,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const saveSupplier: InventoryContextValue['saveSupplier'] = useCallback(
     (input) => {
-      if (!effectiveInventoryId) return;
+      if (!effectiveInventoryId) return undefined;
       const now = new Date().toISOString();
+      const id = input.id ?? createId('sup');
       commitStore((prev) => ({
         ...prev,
         suppliers: input.id
@@ -716,11 +721,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               s.id === input.id ? { ...s, ...input, updatedAt: now } : s
             )
           : [
-              { ...input, id: createId('sup'), inventoryId: effectiveInventoryId, updatedAt: now },
+              { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now },
               ...prev.suppliers,
             ],
       }));
       showToast(input.id ? 'อัปเดตข้อมูลซัพพลายเออร์แล้ว' : 'เพิ่มซัพพลายเออร์ใหม่แล้ว');
+      return id;
     },
     [commitStore, effectiveInventoryId, showToast]
   );

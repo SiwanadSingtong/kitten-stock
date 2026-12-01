@@ -3,9 +3,11 @@
 import { Copy, Pencil, Phone, Plus, Trash2, Truck } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
 import { Modal } from '@/components/ui/Modal';
 import { SearchInput } from '@/components/ui/SearchInput';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { formatNumber, getProductStockHealth } from '@/lib/format';
 import { useInventorySearch } from '@/lib/useInventorySearch';
@@ -30,6 +32,7 @@ export const SuppliersView: React.FC = () => {
   const [leadTimeDays, setLeadTimeDays] = useState('2');
   const [notes, setNotes] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [deleteTarget, setDeleteTarget] = useState<DeleteDialogPayload | null>(null);
 
   const reorderBySupplier = useMemo(() => {
     const map = new Map<string, typeof products>();
@@ -191,24 +194,33 @@ export const SuppliersView: React.FC = () => {
 
                 <RoleGuard action="manage_suppliers">
                   <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
-                    <button
-                      type="button"
-                      onClick={() => openModal(sup)}
-                      className="ks-btn-ghost p-1.5"
-                      aria-label="แก้ไขซัพพลายเออร์"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`ลบซัพพลายเออร์ "${sup.name}"?`)) deleteSupplier(sup.id);
-                      }}
-                      className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
-                      aria-label="ลบซัพพลายเออร์"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <Tooltip content="แก้ไขซัพพลายเออร์">
+                      <button
+                        type="button"
+                        onClick={() => openModal(sup)}
+                        className="ks-btn-ghost p-1.5"
+                        aria-label="แก้ไขซัพพลายเออร์"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="ลบซัพพลายเออร์">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            id: sup.id,
+                            name: sup.name,
+                            entityLabel: 'ซัพพลายเออร์',
+                            warning: 'สินค้าที่ผูกกับซัพพลายเออร์นี้จะถูกเปลี่ยนเป็นไม่ระบุซัพพลายเออร์',
+                          })
+                        }
+                        className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                        aria-label="ลบซัพพลายเออร์"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Tooltip>
                   </div>
                 </RoleGuard>
               </div>
@@ -221,67 +233,115 @@ export const SuppliersView: React.FC = () => {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? 'แก้ไขข้อมูลซัพพลายเออร์' : 'เพิ่มซัพพลายเออร์ใหม่'}
+        maxWidthClass="sm:max-w-xl"
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              ชื่อร้านค้าส่ง / บริษัท *
-            </label>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} className="ks-input" />
-            <FieldError message={fieldErrors.name} />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                ชื่อผู้ติดต่อ
-              </label>
-              <input type="text" value={contactName} onChange={(e) => setContactName(e.target.value)} className="ks-input" />
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              ข้อมูลคู่ค้า
             </div>
             <div>
               <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                เบอร์โทรศัพท์
-              </label>
-              <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className="ks-input font-mono-num" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                Line ID
-              </label>
-              <input type="text" value={lineId} onChange={(e) => setLineId(e.target.value)} className="ks-input font-mono-num" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                อีเมล
-              </label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="ks-input" />
-              <FieldError message={fieldErrors.email} />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                Lead Time (วัน)
+                ชื่อร้านค้าส่ง / บริษัท *
               </label>
               <input
-                type="number"
-                min={0}
-                value={leadTimeDays}
-                onChange={(e) => setLeadTimeDays(e.target.value)}
-                className="ks-input font-mono-num"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="เช่น บจก. เพ็ทแคร์ ดิสทริบิวชั่น"
+                className="ks-input"
               />
+              <FieldError message={fieldErrors.name} />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ชื่อผู้ติดต่อ
+                </label>
+                <input
+                  type="text"
+                  value={contactName}
+                  onChange={(e) => setContactName(e.target.value)}
+                  placeholder="ชื่อเซลส์ / ผู้ประสานงาน"
+                  className="ks-input"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  เบอร์โทรศัพท์
+                </label>
+                <input
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="08x-xxx-xxxx"
+                  className="ks-input font-mono-num"
+                />
+              </div>
             </div>
           </div>
 
-          <div>
+          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              ช่องทางติดต่อและระยะเวลาจัดส่ง
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Line ID
+                </label>
+                <input
+                  type="text"
+                  value={lineId}
+                  onChange={(e) => setLineId(e.target.value)}
+                  placeholder="@lineid"
+                  className="ks-input font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  อีเมล
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="sales@company.com"
+                  className="ks-input"
+                />
+                <FieldError message={fieldErrors.email} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  Lead Time (วัน)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={leadTimeDays}
+                  onChange={(e) => setLeadTimeDays(e.target.value)}
+                  placeholder="2"
+                  className="ks-input font-mono-num"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[var(--border-hairline)]">
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
               หมายเหตุ / เงื่อนไขสั่งซื้อ
             </label>
-            <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="ks-input" />
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="เช่น ขั้นต่ำในการสั่งซื้อ รอบจัดส่ง หรือเครดิตเทอม"
+              className="ks-input"
+            />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
             <button type="button" onClick={() => setModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
               ยกเลิก
             </button>
@@ -291,6 +351,16 @@ export const SuppliersView: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <DeleteDialog
+        open={Boolean(deleteTarget)}
+        payload={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(payload) => {
+          deleteSupplier(payload.id);
+          setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 };

@@ -1,4 +1,5 @@
-import type { MovementType, PastelTone, ProductItem } from '@/types/inventory';
+import type { CSSProperties } from 'react';
+import type { CategoryColor, MovementType, PastelTone, ProductItem } from '@/types/inventory';
 
 export function formatCurrency(amount: number, currency = 'THB'): string {
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -104,13 +105,66 @@ export const MOVEMENT_TYPE_META: Record<
   TRANSFER: { label: 'โอนย้าย (Transfer)', shortLabel: 'โอนย้าย', badgeClass: 'ks-badge-warning' },
 };
 
-export const PASTEL_TONE_META: Record<PastelTone, { label: string; badgeClass: string; barVar: string }> = {
-  sage: { label: 'เขียว Sage', badgeClass: 'ks-badge-positive', barVar: 'var(--bar-sage)' },
-  slate: { label: 'ฟ้า Slate', badgeClass: 'ks-badge-info', barVar: 'var(--bar-slate)' },
-  ochre: { label: 'เหลือง Ochre', badgeClass: 'ks-badge-warning', barVar: 'var(--bar-ochre)' },
-  rose: { label: 'ชมพู Rose', badgeClass: 'ks-badge-danger', barVar: 'var(--bar-rose)' },
-  neutral: { label: 'เทา Neutral', badgeClass: 'ks-badge-neutral', barVar: 'var(--bar-charcoal)' },
+export const PASTEL_TONE_META: Record<
+  PastelTone,
+  { label: string; badgeClass: string; barVar: string; hex: string }
+> = {
+  sage: { label: 'เขียว Sage', badgeClass: 'ks-badge-positive', barVar: 'var(--bar-sage)', hex: '#3b7a40' },
+  slate: { label: 'ฟ้า Slate', badgeClass: 'ks-badge-info', barVar: 'var(--bar-slate)', hex: '#2b6f9e' },
+  ochre: { label: 'เหลือง Ochre', badgeClass: 'ks-badge-warning', barVar: 'var(--bar-ochre)', hex: '#b57c14' },
+  rose: { label: 'ชมพู Rose', badgeClass: 'ks-badge-danger', barVar: 'var(--bar-rose)', hex: '#b83b39' },
+  neutral: { label: 'เทา Neutral', badgeClass: 'ks-badge-neutral', barVar: 'var(--bar-charcoal)', hex: '#64748b' },
 };
+
+export const RANDOM_CATEGORY_COLORS: string[] = [
+  '#3b7a40',
+  '#2b6f9e',
+  '#b57c14',
+  '#b83b39',
+  '#6366f1',
+  '#8b5cf6',
+  '#ec4899',
+  '#0d9488',
+  '#ea580c',
+  '#0284c7',
+];
+
+export function isPastelTone(color: string): color is PastelTone {
+  return color in PASTEL_TONE_META;
+}
+
+export function resolveColorToHex(color: CategoryColor): string {
+  if (isPastelTone(color)) return PASTEL_TONE_META[color].hex;
+  if (/^#[0-9a-fA-F]{6}$/.test(color)) return color;
+  return PASTEL_TONE_META.neutral.hex;
+}
+
+export function getCategoryBadgeProps(color: CategoryColor): {
+  className: string;
+  style?: CSSProperties;
+} {
+  if (isPastelTone(color)) {
+    return { className: `ks-badge ${PASTEL_TONE_META[color].badgeClass}` };
+  }
+  const hex = resolveColorToHex(color);
+  return {
+    className: 'ks-badge',
+    style: {
+      backgroundColor: `color-mix(in srgb, ${hex} 18%, var(--bg-surface))`,
+      color: `color-mix(in srgb, ${hex} 84%, var(--text-primary))`,
+      border: `1px solid color-mix(in srgb, ${hex} 30%, transparent)`,
+    },
+  };
+}
+
+export function getCategoryBarColor(color: CategoryColor): string {
+  if (isPastelTone(color)) return PASTEL_TONE_META[color].barVar;
+  return resolveColorToHex(color);
+}
+
+export function getRandomCategoryColor(): string {
+  return RANDOM_CATEGORY_COLORS[Math.floor(Math.random() * RANDOM_CATEGORY_COLORS.length)] || '#6366f1';
+}
 
 export function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
   const escapeCell = (val: string | number) => {

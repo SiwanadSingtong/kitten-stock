@@ -13,8 +13,10 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
 import { Modal } from '@/components/ui/Modal';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { getTodayDateString } from '@/lib/format';
 import {
@@ -53,6 +55,9 @@ export const SettingsView: React.FC = () => {
   const [invName, setInvName] = useState(activeInventory?.name || '');
   const [invCode, setInvCode] = useState(activeInventory?.code || '');
   const [invDesc, setInvDesc] = useState(activeInventory?.description || '');
+  const [deleteTarget, setDeleteTarget] = useState<
+    DeleteDialogPayload<{ kind: 'member' | 'inventory' | 'reset_demo' }> | null
+  >(null);
   const [defaultMinStock, setDefaultMinStock] = useState(
     String(activeInventory?.defaultMinStock ?? 5)
   );
@@ -304,18 +309,26 @@ export const SettingsView: React.FC = () => {
                       <SlidersHorizontal size={13} />
                       กำหนดสิทธิ์
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`ถอดถอน @${member.username} ออกจากคลังนี้?`)) {
-                          removeMember(member.id);
+                    <Tooltip content="ถอดถอนสมาชิก">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            id: member.id,
+                            name: `@${member.username}`,
+                            entityLabel: 'สมาชิก',
+                            title: 'ยืนยันการถอดถอนสมาชิก',
+                            description: `คุณต้องการถอดถอน @${member.username} ออกจากคลังนี้ใช่หรือไม่?`,
+                            confirmLabel: 'ถอดถอนสมาชิก',
+                            data: { kind: 'member' },
+                          })
                         }
-                      }}
-                      className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
-                      aria-label="ลบสมาชิก"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                        className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                        aria-label="ลบสมาชิก"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Tooltip>
                   </div>
                 )}
               </div>
@@ -398,12 +411,15 @@ export const SettingsView: React.FC = () => {
             {isOwner && activeInventory ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm(`ยืนยันลบคลัง "${activeInventory.name}" และข้อมูลสินค้าทั้งหมดในคลังนี้?`)) {
-                    const res = deleteInventory(activeInventory.id);
-                    if (!res.ok) showToast(res.error || 'ลบคลังไม่สำเร็จ');
-                  }
-                }}
+                onClick={() =>
+                  setDeleteTarget({
+                    id: activeInventory.id,
+                    name: activeInventory.name,
+                    entityLabel: 'คลังสินค้า',
+                    warning: 'ข้อมูลสินค้า ประวัติความเคลื่อนไหว และสมาชิกทั้งหมดในคลังนี้จะถูกลบอย่างถาวร',
+                    data: { kind: 'inventory' },
+                  })
+                }
                 className="ks-btn-ghost px-3 py-2 text-xs text-[var(--pastel-rose-text)]"
               >
                 ลบคลังสินค้านี้
@@ -441,11 +457,17 @@ export const SettingsView: React.FC = () => {
           </RoleGuard>
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('รีเซ็ตข้อมูลกลับเป็นข้อมูลตัวอย่างเริ่มต้นทั้งหมด?')) {
-                resetDemoData();
-              }
-            }}
+            onClick={() =>
+              setDeleteTarget({
+                id: 'reset_demo',
+                name: 'ข้อมูลตัวอย่างเริ่มต้น',
+                title: 'ยืนยันการรีเซ็ตข้อมูลตัวอย่าง',
+                description: 'ข้อมูลทั้งหมดในโหมด Local จะถูกแทนที่ด้วยข้อมูลตัวอย่างเริ่มต้น',
+                warning: 'การดำเนินการนี้ไม่สามารถย้อนกลับได้ แนะนำให้ส่งออกไฟล์ JSON สำรองไว้ก่อน',
+                confirmLabel: 'รีเซ็ตข้อมูล',
+                data: { kind: 'reset_demo' },
+              })
+            }
             className="ks-btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <RotateCcw size={13} />
@@ -581,6 +603,23 @@ export const SettingsView: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <DeleteDialog
+        open={Boolean(deleteTarget)}
+        payload={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(payload) => {
+          if (payload.data?.kind === 'member') {
+            removeMember(payload.id);
+          } else if (payload.data?.kind === 'inventory') {
+            const res = deleteInventory(payload.id);
+            if (!res.ok) showToast(res.error || 'ลบคลังไม่สำเร็จ');
+          } else if (payload.data?.kind === 'reset_demo') {
+            resetDemoData();
+          }
+          setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 };

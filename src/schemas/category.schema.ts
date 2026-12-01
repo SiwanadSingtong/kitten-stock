@@ -11,7 +11,15 @@ export const categoryFormSchema = z.object({
     .trim()
     .min(1, 'กรุณาระบุรหัสหมวด')
     .max(16, 'รหัสหมวดยาวเกิน 16 ตัวอักษร'),
-  color: z.enum(['sage', 'slate', 'ochre', 'rose', 'neutral']),
+  color: z
+    .string()
+    .trim()
+    .refine(
+      (val) =>
+        ['sage', 'slate', 'ochre', 'rose', 'neutral'].includes(val) ||
+        /^#[0-9a-fA-F]{6}$/.test(val),
+      'รูปแบบสีไม่ถูกต้อง'
+    ),
   description: z.string().trim().max(240, 'คำอธิบายยาวเกิน 240 ตัวอักษร').optional(),
 });
 

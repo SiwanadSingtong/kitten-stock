@@ -20,10 +20,10 @@ import {
   formatCurrency,
   formatNumber,
   formatThaiDate,
+  getCategoryBarColor,
   getProductStockHealth,
   getTodayDateString,
   MOVEMENT_TYPE_META,
-  PASTEL_TONE_META,
   STOCK_HEALTH_META,
 } from '@/lib/format';
 import { canPerformAction, ROLE_META } from '@/lib/permissions';
@@ -314,7 +314,7 @@ export const OverviewView: React.FC = () => {
             ) : (
               <div className="space-y-3">
                 {categoryBreakdown.map((cat) => {
-                  const tone = PASTEL_TONE_META[cat.color];
+                  const barColor = getCategoryBarColor(cat.color);
                   return (
                     <div key={cat.id} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
@@ -326,7 +326,7 @@ export const OverviewView: React.FC = () => {
                       <div className="h-1.5 w-full rounded-full bg-[var(--bg-active)] overflow-hidden">
                         <div
                           className="h-full rounded-full transition-all duration-300"
-                          style={{ width: `${Math.max(cat.pct, 3)}%`, backgroundColor: tone.barVar }}
+                          style={{ width: `${Math.max(cat.pct, 3)}%`, backgroundColor: barColor }}
                         />
                       </div>
                     </div>

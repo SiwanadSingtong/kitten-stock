@@ -95,11 +95,11 @@ export interface InventoryContextValue {
     lines: StockCountLine[];
   }) => { ok: boolean; adjustedCount: number; error?: string };
 
-  saveCategory: (input: Omit<CategoryItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => void;
+  saveCategory: (input: Omit<CategoryItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => string | undefined;
   deleteCategory: (categoryId: string) => void;
-  saveWarehouse: (input: Omit<WarehouseLocation, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => void;
+  saveWarehouse: (input: Omit<WarehouseLocation, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => string | undefined;
   deleteWarehouse: (warehouseId: string) => void;
-  saveSupplier: (input: Omit<SupplierItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => void;
+  saveSupplier: (input: Omit<SupplierItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => string | undefined;
   deleteSupplier: (supplierId: string) => void;
 
   // Backup / Restore

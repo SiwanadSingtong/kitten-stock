@@ -12,9 +12,12 @@ import {
 import React, { useCallback, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
+import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
 import { Modal } from '@/components/ui/Modal';
+import { QuickAddSelect } from '@/components/ui/QuickAddSelect';
 import { SearchInput } from '@/components/ui/SearchInput';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { ViewModeToggle } from '@/components/ui/ViewModeToggle';
 import { useInventory } from '@/context/InventoryContext';
 import {
@@ -22,9 +25,10 @@ import {
   formatCurrency,
   formatNumber,
   generateSku,
+  getCategoryBadgeProps,
   getProductStockHealth,
+  getRandomCategoryColor,
   getTodayDateString,
-  PASTEL_TONE_META,
   STOCK_HEALTH_META,
 } from '@/lib/format';
 import { canPerformAction } from '@/lib/permissions';
@@ -50,6 +54,9 @@ export const ProductsView: React.FC = () => {
     suppliers,
     saveProduct,
     deleteProduct,
+    saveCategory,
+    saveWarehouse,
+    saveSupplier,
     recordStockMovement,
     showToast,
   } = useInventory();
@@ -68,6 +75,8 @@ export const ProductsView: React.FC = () => {
 
   const canManage = canPerformAction(currentMembership, 'manage_products');
   const canViewCost = canPerformAction(currentMembership, 'view_cost_price');
+  const canManageCategories = canPerformAction(currentMembership, 'manage_categories');
+  const canManageSuppliers = canPerformAction(currentMembership, 'manage_suppliers');
 
   // Product Form Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -92,8 +101,17 @@ export const ProductsView: React.FC = () => {
   const [quickAdjust, setQuickAdjust] = useState<{ product: ProductItem; type: 'IN' | 'OUT' } | null>(
     null
   );
-  const [quickQty, setQuickQty] = useState('1');
+  const [quickQty, setQuickQty] = useState('');
   const [quickNote, setQuickNote] = useState('');
+
+  // Delete Confirmation Dialog
+  const [deleteTarget, setDeleteTarget] = useState<DeleteDialogPayload | null>(null);
+
+  const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT') => {
+    setQuickQty('');
+    setQuickNote('');
+    setQuickAdjust({ product, type });
+  };
 
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const whMap = useMemo(() => new Map(warehouses.map((w) => [w.id, w])), [warehouses]);
@@ -197,7 +215,7 @@ export const ProductsView: React.FC = () => {
       return;
     }
     setQuickAdjust(null);
-    setQuickQty('1');
+    setQuickQty('');
     setQuickNote('');
   };
 
@@ -354,11 +372,14 @@ export const ProductsView: React.FC = () => {
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        {cat && (
-                          <span className={`ks-badge ${PASTEL_TONE_META[cat.color].badgeClass}`}>
-                            {cat.name}
-                          </span>
-                        )}
+                        {cat && (() => {
+                          const badge = getCategoryBadgeProps(cat.color);
+                          return (
+                            <span className={badge.className} style={badge.style}>
+                              {cat.name}
+                            </span>
+                          );
+                        })()}
                       </div>
                       <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
                         {wh?.name || '-'}
@@ -388,52 +409,57 @@ export const ProductsView: React.FC = () => {
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
                         <RoleGuard action="stock_in">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuickAdjust({ product: item, type: 'IN' });
-                              setQuickQty('5');
-                            }}
-                            title="รับเข้าด่วน (+IN)"
-                            className="ks-btn-ghost p-1.5 text-[var(--pastel-sage-text)]"
-                          >
-                            <ArrowDownLeft size={15} />
-                          </button>
+                          <Tooltip content="รับเข้าด่วน (+IN)">
+                            <button
+                              type="button"
+                              onClick={() => openQuickAdjust(item, 'IN')}
+                              aria-label="รับเข้าด่วน (+IN)"
+                              className="ks-btn-ghost p-1.5 text-[var(--pastel-sage-text)]"
+                            >
+                              <ArrowDownLeft size={15} />
+                            </button>
+                          </Tooltip>
                         </RoleGuard>
                         <RoleGuard action="stock_out">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuickAdjust({ product: item, type: 'OUT' });
-                              setQuickQty('1');
-                            }}
-                            title="เบิกออกด่วน (-OUT)"
-                            className="ks-btn-ghost p-1.5 text-[var(--pastel-rose-text)]"
-                          >
-                            <ArrowUpRight size={15} />
-                          </button>
+                          <Tooltip content="เบิกออกด่วน (-OUT)">
+                            <button
+                              type="button"
+                              onClick={() => openQuickAdjust(item, 'OUT')}
+                              aria-label="เบิกออกด่วน (-OUT)"
+                              className="ks-btn-ghost p-1.5 text-[var(--pastel-rose-text)]"
+                            >
+                              <ArrowUpRight size={15} />
+                            </button>
+                          </Tooltip>
                         </RoleGuard>
                         <RoleGuard action="manage_products">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(item)}
-                            title="แก้ไขสินค้า"
-                            className="ks-btn-ghost p-1.5"
-                          >
-                            <Pencil size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`ลบสินค้า "${item.name}" ออกจากคลังนี้?`)) {
-                                deleteProduct(item.id);
+                          <Tooltip content="แก้ไขสินค้า">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              aria-label="แก้ไขสินค้า"
+                              className="ks-btn-ghost p-1.5"
+                            >
+                              <Pencil size={14} />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="ลบสินค้า">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  id: item.id,
+                                  name: item.name,
+                                  entityLabel: 'สินค้า',
+                                  warning: `รหัส SKU: ${item.sku} จะถูกลบออกจากคลังนี้อย่างถาวร`,
+                                })
                               }
-                            }}
-                            title="ลบสินค้า"
-                            className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                              aria-label="ลบสินค้า"
+                              className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </Tooltip>
                         </RoleGuard>
                       </div>
                     </td>
@@ -462,13 +488,16 @@ export const ProductsView: React.FC = () => {
                       <span className={`ks-badge ${health.badgeClass}`}>{health.label}</span>
                     </div>
                     <h3 className="mt-1 text-sm font-semibold leading-snug">{item.name}</h3>
-                    {cat && (
-                      <div className="mt-1.5">
-                        <span className={`ks-badge ${PASTEL_TONE_META[cat.color].badgeClass}`}>
-                          {cat.name}
-                        </span>
-                      </div>
-                    )}
+                    {cat && (() => {
+                      const badge = getCategoryBadgeProps(cat.color);
+                      return (
+                        <div className="mt-1.5">
+                          <span className={badge.className} style={badge.style}>
+                            {cat.name}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="pt-3 border-t border-[var(--border-hairline)] flex items-end justify-between gap-2">
@@ -485,32 +514,38 @@ export const ProductsView: React.FC = () => {
 
                     <div className="flex items-center gap-1">
                       <RoleGuard action="stock_in">
-                        <button
-                          type="button"
-                          onClick={() => setQuickAdjust({ product: item, type: 'IN' })}
-                          className="ks-btn-secondary px-2 py-1 text-[11px]"
-                        >
-                          +รับ
-                        </button>
+                        <Tooltip content="รับเข้าด่วน (+IN)">
+                          <button
+                            type="button"
+                            onClick={() => openQuickAdjust(item, 'IN')}
+                            className="ks-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            +รับ
+                          </button>
+                        </Tooltip>
                       </RoleGuard>
                       <RoleGuard action="stock_out">
-                        <button
-                          type="button"
-                          onClick={() => setQuickAdjust({ product: item, type: 'OUT' })}
-                          className="ks-btn-secondary px-2 py-1 text-[11px]"
-                        >
-                          -เบิก
-                        </button>
+                        <Tooltip content="เบิกออกด่วน (-OUT)">
+                          <button
+                            type="button"
+                            onClick={() => openQuickAdjust(item, 'OUT')}
+                            className="ks-btn-secondary px-2 py-1 text-[11px]"
+                          >
+                            -เบิก
+                          </button>
+                        </Tooltip>
                       </RoleGuard>
                       <RoleGuard action="manage_products">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className="ks-btn-ghost p-1.5"
-                          aria-label="แก้ไข"
-                        >
-                          <Pencil size={14} />
-                        </button>
+                        <Tooltip content="แก้ไขสินค้า">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(item)}
+                            className="ks-btn-ghost p-1.5"
+                            aria-label="แก้ไขสินค้า"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                        </Tooltip>
                       </RoleGuard>
                     </div>
                   </div>
@@ -527,210 +562,239 @@ export const ProductsView: React.FC = () => {
         onClose={() => setModalOpen(false)}
         title={editing ? 'แก้ไขข้อมูลสินค้า' : 'เพิ่มสินค้าใหม่เข้าคลัง'}
         subtitle={`คลัง: ${activeInventory?.name}`}
-        maxWidthClass="sm:max-w-xl"
+        maxWidthClass="sm:max-w-2xl"
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                รหัสสินค้า (SKU) *
-              </label>
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={sku}
-                  onChange={(e) => setSku(e.target.value.toUpperCase())}
-                  className="ks-input font-mono-num uppercase"
-                />
-                <button
-                  type="button"
-                  onClick={() => setSku(generateSku(catMap.get(categoryId)?.code || 'SKU'))}
-                  title="สุ่ม SKU อัตโนมัติ"
-                  className="ks-btn-secondary px-2.5 shrink-0"
-                >
-                  <Sparkles size={14} />
-                </button>
-              </div>
-              <FieldError message={fieldErrors.sku} />
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Section 1: Basic Info */}
+          <div className="space-y-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              ข้อมูลพื้นฐาน
             </div>
             <div>
               <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                บาร์โค้ด (Barcode)
+                ชื่อสินค้า *
               </label>
               <input
                 type="text"
-                value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
-                placeholder="885..."
-                className="ks-input font-mono-num"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              ชื่อสินค้า *
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="ระบุชื่อสินค้า ขนาด หรือรุ่น"
-              className="ks-input"
-            />
-            <FieldError message={fieldErrors.name} />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                หมวดหมู่
-              </label>
-              <select
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="ks-input text-xs sm:text-sm"
-              >
-                <option value="">— ไม่ระบุ —</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                จุดจัดเก็บ
-              </label>
-              <select
-                value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
-                className="ks-input text-xs sm:text-sm"
-              >
-                <option value="">— ไม่ระบุ —</option>
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                ซัพพลายเออร์หลัก
-              </label>
-              <select
-                value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
-                className="ks-input text-xs sm:text-sm"
-              >
-                <option value="">— ไม่ระบุ —</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                ราคาทุน (฿)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min={0}
-                value={costPrice}
-                onChange={(e) => setCostPrice(e.target.value)}
-                className="ks-input font-mono-num"
-              />
-              <FieldError message={fieldErrors.costPrice} />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                ราคาขาย (฿)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min={0}
-                value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
-                className="ks-input font-mono-num"
-              />
-              <FieldError message={fieldErrors.sellingPrice} />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                {editing ? 'ยอดคงเหลือ' : 'ยอดตั้งต้น'}
-              </label>
-              <input
-                type="number"
-                value={stockQty}
-                onChange={(e) => setStockQty(e.target.value)}
-                className="ks-input font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                จุดสั่งซื้อขั้นต่ำ
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={minStock}
-                onChange={(e) => setMinStock(e.target.value)}
-                className="ks-input font-mono-num"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                หน่วยนับ *
-              </label>
-              <input
-                type="text"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                placeholder="ชิ้น / ถุง / กล่อง"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="ระบุชื่อสินค้า ขนาด หรือรุ่น"
                 className="ks-input"
               />
-              <FieldError message={fieldErrors.unit} />
+              <FieldError message={fieldErrors.name} />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                ช่องวาง (Bin / Shelf)
-              </label>
-              <input
-                type="text"
-                value={binLocation}
-                onChange={(e) => setBinLocation(e.target.value)}
-                placeholder="เช่น A-01"
-                className="ks-input font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                สถานะสินค้า
-              </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as ProductStatus)}
-                className="ks-input text-xs sm:text-sm"
-              >
-                <option value="active">เปิดขายปกติ (Active)</option>
-                <option value="archived">พักขายชั่วคราว (Archived)</option>
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  รหัสสินค้า (SKU) *
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={sku}
+                    onChange={(e) => setSku(e.target.value.toUpperCase())}
+                    className="ks-input font-mono-num uppercase"
+                  />
+                  <Tooltip content="สุ่ม SKU อัตโนมัติ">
+                    <button
+                      type="button"
+                      onClick={() => setSku(generateSku(catMap.get(categoryId)?.code || 'SKU'))}
+                      aria-label="สุ่ม SKU อัตโนมัติ"
+                      className="ks-btn-secondary px-2.5 h-full shrink-0 inline-flex items-center justify-center"
+                    >
+                      <Sparkles size={14} />
+                    </button>
+                  </Tooltip>
+                </div>
+                <FieldError message={fieldErrors.sku} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  บาร์โค้ด (Barcode)
+                </label>
+                <input
+                  type="text"
+                  value={barcode}
+                  onChange={(e) => setBarcode(e.target.value)}
+                  placeholder="885..."
+                  className="ks-input font-mono-num"
+                />
+              </div>
             </div>
           </div>
 
-          <div>
+          {/* Section 2: Classification & Location */}
+          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              การจัดหมวดหมู่และตำแหน่ง
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  หมวดหมู่
+                </label>
+                <QuickAddSelect
+                  value={categoryId}
+                  onChange={setCategoryId}
+                  options={categories.map((c) => ({ value: c.id, label: c.name }))}
+                  placeholder="— ไม่ระบุ —"
+                  quickAddLabel="＋ เพิ่มหมวดหมู่ด่วน..."
+                  quickAddPlaceholder="ชื่อหมวดหมู่ใหม่..."
+                  canQuickAdd={canManageCategories}
+                  onQuickAdd={(quickName) =>
+                    saveCategory({
+                      name: quickName,
+                      code: `CAT-${Math.floor(100 + Math.random() * 900)}`,
+                      color: getRandomCategoryColor(),
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  จุดจัดเก็บ
+                </label>
+                <QuickAddSelect
+                  value={warehouseId}
+                  onChange={setWarehouseId}
+                  options={warehouses.map((w) => ({ value: w.id, label: w.name }))}
+                  placeholder="— ไม่ระบุ —"
+                  quickAddLabel="＋ เพิ่มจุดจัดเก็บด่วน..."
+                  quickAddPlaceholder="ชื่อจุดจัดเก็บใหม่..."
+                  canQuickAdd={canManageCategories}
+                  onQuickAdd={(quickName) =>
+                    saveWarehouse({
+                      name: quickName,
+                      code: `WH-${Math.floor(10 + Math.random() * 90)}`,
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ซัพพลายเออร์หลัก
+                </label>
+                <QuickAddSelect
+                  value={supplierId}
+                  onChange={setSupplierId}
+                  options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+                  placeholder="— ไม่ระบุ —"
+                  quickAddLabel="＋ เพิ่มซัพพลายเออร์ด่วน..."
+                  quickAddPlaceholder="ชื่อซัพพลายเออร์ใหม่..."
+                  canQuickAdd={canManageSuppliers}
+                  onQuickAdd={(quickName) => saveSupplier({ name: quickName })}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Pricing & Stock */}
+          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              ราคาและสต็อก
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ราคาทุน (฿)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={costPrice}
+                  onChange={(e) => setCostPrice(e.target.value)}
+                  placeholder="0.00"
+                  className="ks-input font-mono-num"
+                />
+                <FieldError message={fieldErrors.costPrice} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ราคาขาย (฿)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  value={sellingPrice}
+                  onChange={(e) => setSellingPrice(e.target.value)}
+                  placeholder="0.00"
+                  className="ks-input font-mono-num"
+                />
+                <FieldError message={fieldErrors.sellingPrice} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  {editing ? 'ยอดคงเหลือ' : 'ยอดตั้งต้น'}
+                </label>
+                <input
+                  type="number"
+                  value={stockQty}
+                  onChange={(e) => setStockQty(e.target.value)}
+                  placeholder="0"
+                  className="ks-input font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  จุดสั่งซื้อขั้นต่ำ
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={minStock}
+                  onChange={(e) => setMinStock(e.target.value)}
+                  placeholder="5"
+                  className="ks-input font-mono-num"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  หน่วยนับ *
+                </label>
+                <input
+                  type="text"
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  placeholder="ชิ้น / ถุง / กล่อง"
+                  className="ks-input"
+                />
+                <FieldError message={fieldErrors.unit} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ช่องวาง (Bin / Shelf)
+                </label>
+                <input
+                  type="text"
+                  value={binLocation}
+                  onChange={(e) => setBinLocation(e.target.value)}
+                  placeholder="เช่น A-01"
+                  className="ks-input font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  สถานะสินค้า
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as ProductStatus)}
+                  className="ks-input text-xs sm:text-sm"
+                >
+                  <option value="active">เปิดขายปกติ (Active)</option>
+                  <option value="archived">พักขายชั่วคราว (Archived)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Notes */}
+          <div className="pt-4 border-t border-[var(--border-hairline)]">
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
               หมายเหตุเพิ่มเติม
             </label>
@@ -738,11 +802,12 @@ export const ProductsView: React.FC = () => {
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
+              placeholder="รายละเอียดเพิ่มเติม เช่น ล็อตสินค้า หรือเงื่อนไขการจัดเก็บ"
               className="ks-input"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
             <button
               type="button"
               onClick={() => setModalOpen(false)}
@@ -779,6 +844,11 @@ export const ProductsView: React.FC = () => {
               autoFocus
               value={quickQty}
               onChange={(e) => setQuickQty(e.target.value)}
+              placeholder={
+                quickAdjust?.type === 'IN'
+                  ? `ระบุจำนวนที่รับเข้า (${quickAdjust?.product.unit})`
+                  : `ระบุจำนวนที่เบิกออก (${quickAdjust?.product.unit})`
+              }
               className="ks-input font-mono-num"
             />
           </div>
@@ -808,6 +878,16 @@ export const ProductsView: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <DeleteDialog
+        open={Boolean(deleteTarget)}
+        payload={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(payload) => {
+          deleteProduct(payload.id);
+          setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 };

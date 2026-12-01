@@ -7,6 +7,7 @@ import { DataTable } from '@/components/data-display/DataTable';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { FieldError } from '@/components/ui/FieldError';
 import { Modal } from '@/components/ui/Modal';
+import { QuickAddSelect } from '@/components/ui/QuickAddSelect';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { useInventory } from '@/context/InventoryContext';
 import {
@@ -36,6 +37,7 @@ export const MovementsView: React.FC = () => {
     currentMembership,
     products,
     warehouses,
+    saveWarehouse,
     recordStockMovement,
     showToast,
   } = useInventory();
@@ -320,162 +322,186 @@ export const MovementsView: React.FC = () => {
         onClose={() => setModalOpen(false)}
         title="บันทึกรายการเคลื่อนไหวสต็อก"
         subtitle={`คลัง: ${activeInventory?.name}`}
+        maxWidthClass="sm:max-w-xl"
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              ประเภทรายการ *
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {(
-                [
-                  { id: 'IN', label: 'รับเข้า', allowed: canIn },
-                  { id: 'OUT', label: 'เบิกออก', allowed: canOut },
-                  { id: 'ADJUST', label: 'ปรับยอด', allowed: canAdjust },
-                  { id: 'TRANSFER', label: 'โอนจุดเก็บ', allowed: canAdjust },
-                ] as const
-              )
-                .filter((opt) => opt.allowed)
-                .map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setType(opt.id)}
-                    className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
-                      type === opt.id
-                        ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--text-inverse)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Section 1: Type & Product */}
+          <div className="space-y-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              ประเภทและสินค้า
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              เลือกสินค้า *
-            </label>
-            <select
-              value={productId}
-              onChange={(e) => setProductId(e.target.value)}
-              className="ks-input text-xs sm:text-sm"
-            >
-              <option value="">— เลือกสินค้า —</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  [{p.sku}] {p.name} (คงเหลือ {p.stockQty} {p.unit})
-                </option>
-              ))}
-            </select>
-            <FieldError message={fieldErrors.productId} />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                จำนวน *
+                ประเภทรายการ *
               </label>
-              <input
-                type="number"
-                min={1}
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                className="ks-input font-mono-num"
-              />
-              <FieldError message={fieldErrors.quantity} />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {(
+                  [
+                    { id: 'IN', label: 'รับเข้า', allowed: canIn },
+                    { id: 'OUT', label: 'เบิกออก', allowed: canOut },
+                    { id: 'ADJUST', label: 'ปรับยอด', allowed: canAdjust },
+                    { id: 'TRANSFER', label: 'โอนจุดเก็บ', allowed: canAdjust },
+                  ] as const
+                )
+                  .filter((opt) => opt.allowed)
+                  .map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setType(opt.id)}
+                      className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
+                        type === opt.id
+                          ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--text-inverse)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+              </div>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                วันที่ทำรายการ *
-              </label>
-              <DatePicker value={movementDate} onChange={setMovementDate} />
-              <FieldError message={fieldErrors.movementDate} />
-            </div>
-          </div>
-
-          {type === 'ADJUST' && (
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                ทิศทางการปรับยอด
+                เลือกสินค้า *
               </label>
               <select
-                value={adjustDirection}
-                onChange={(e) => setAdjustDirection(e.target.value as 'increase' | 'decrease')}
+                value={productId}
+                onChange={(e) => setProductId(e.target.value)}
                 className="ks-input text-xs sm:text-sm"
               >
-                <option value="increase">ปรับเพิ่ม (+)</option>
-                <option value="decrease">ปรับลด (-)</option>
-              </select>
-            </div>
-          )}
-
-          {type === 'TRANSFER' && (
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                ย้ายไปยังจุดจัดเก็บ
-              </label>
-              <select
-                value={toWarehouseId}
-                onChange={(e) => setToWarehouseId(e.target.value)}
-                className="ks-input text-xs sm:text-sm"
-              >
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name} ({w.code})
+                <option value="">— เลือกสินค้า —</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    [{p.sku}] {p.name} (คงเหลือ {p.stockQty} {p.unit})
                   </option>
                 ))}
               </select>
+              <FieldError message={fieldErrors.productId} />
             </div>
-          )}
+          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                เลขที่อ้างอิง (PO / POS / ออเดอร์)
-              </label>
-              <input
-                type="text"
-                value={referenceNo}
-                onChange={(e) => setReferenceNo(e.target.value)}
-                placeholder="เช่น PO-2026-019"
-                className="ks-input font-mono-num"
-              />
+          {/* Section 2: Quantity & Date */}
+          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              จำนวนและวันที่
             </div>
-            {type === 'IN' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                  ต้นทุนต่อหน่วยใหม่ (ถ้าเปลี่ยน)
+                  จำนวน *
                 </label>
                 <input
                   type="number"
-                  step="0.01"
-                  min={0}
-                  value={unitCost}
-                  onChange={(e) => setUnitCost(e.target.value)}
-                  placeholder="เว้นว่างเพื่อใช้ทุนเดิม"
+                  min={1}
+                  value={quantity}
+                  onChange={(e) => setQuantity(e.target.value)}
+                  placeholder="ระบุจำนวน"
                   className="ks-input font-mono-num"
+                />
+                <FieldError message={fieldErrors.quantity} />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  วันที่ทำรายการ *
+                </label>
+                <DatePicker value={movementDate} onChange={setMovementDate} />
+                <FieldError message={fieldErrors.movementDate} />
+              </div>
+            </div>
+
+            {type === 'ADJUST' && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ทิศทางการปรับยอด
+                </label>
+                <select
+                  value={adjustDirection}
+                  onChange={(e) => setAdjustDirection(e.target.value as 'increase' | 'decrease')}
+                  className="ks-input text-xs sm:text-sm"
+                >
+                  <option value="increase">ปรับเพิ่ม (+)</option>
+                  <option value="decrease">ปรับลด (-)</option>
+                </select>
+              </div>
+            )}
+
+            {type === 'TRANSFER' && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  ย้ายไปยังจุดจัดเก็บ
+                </label>
+                <QuickAddSelect
+                  value={toWarehouseId}
+                  onChange={setToWarehouseId}
+                  options={warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }))}
+                  placeholder="— เลือกจุดจัดเก็บปลายทาง —"
+                  quickAddLabel="＋ เพิ่มจุดจัดเก็บด่วน..."
+                  quickAddPlaceholder="ชื่อจุดจัดเก็บใหม่..."
+                  canQuickAdd={canPerformAction(currentMembership, 'manage_categories')}
+                  onQuickAdd={(quickName) =>
+                    saveWarehouse({
+                      name: quickName,
+                      code: `WH-${Math.floor(10 + Math.random() * 90)}`,
+                    })
+                  }
                 />
               </div>
             )}
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              หมายเหตุ / เหตุผล
-            </label>
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="รายละเอียดเพิ่มเติม"
-              className="ks-input"
-            />
+          {/* Section 3: Reference & Note */}
+          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              ข้อมูลอ้างอิงและหมายเหตุ
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  เลขที่อ้างอิง (PO / POS / ออเดอร์)
+                </label>
+                <input
+                  type="text"
+                  value={referenceNo}
+                  onChange={(e) => setReferenceNo(e.target.value)}
+                  placeholder="เช่น PO-2026-019"
+                  className="ks-input font-mono-num"
+                />
+              </div>
+              {type === 'IN' && (
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                    ต้นทุนต่อหน่วยใหม่ (ถ้าเปลี่ยน)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={unitCost}
+                    onChange={(e) => setUnitCost(e.target.value)}
+                    placeholder="เว้นว่างเพื่อใช้ทุนเดิม"
+                    className="ks-input font-mono-num"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                หมายเหตุ / เหตุผล
+              </label>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="รายละเอียดเพิ่มเติม"
+                className="ks-input"
+              />
+            </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
             <button
               type="button"
               onClick={() => setModalOpen(false)}

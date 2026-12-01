@@ -3,17 +3,20 @@
 import { MapPin, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { ColorPicker } from '@/components/ui/ColorPicker';
+import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
 import { Modal } from '@/components/ui/Modal';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
-import { PASTEL_TONE_META } from '@/lib/format';
+import { getCategoryBadgeProps } from '@/lib/format';
 import {
   categoryFormSchema,
   type FieldErrors,
   validateWithSchema,
   warehouseFormSchema,
 } from '@/schemas';
-import type { CategoryItem, PastelTone, WarehouseLocation } from '@/types/inventory';
+import type { CategoryColor, CategoryItem, WarehouseLocation } from '@/types/inventory';
 
 export const CategoriesView: React.FC = () => {
   const {
@@ -32,9 +35,14 @@ export const CategoriesView: React.FC = () => {
   const [editingCat, setEditingCat] = useState<CategoryItem | null>(null);
   const [catName, setCatName] = useState('');
   const [catCode, setCatCode] = useState('');
-  const [catColor, setCatColor] = useState<PastelTone>('sage');
+  const [catColor, setCatColor] = useState<CategoryColor>('sage');
   const [catDesc, setCatDesc] = useState('');
   const [catErrors, setCatErrors] = useState<FieldErrors>({});
+
+  // Delete Confirmation Dialog
+  const [deleteTarget, setDeleteTarget] = useState<
+    DeleteDialogPayload<{ kind: 'category' | 'warehouse' }> | null
+  >(null);
 
   // Warehouse Modal State
   const [whModalOpen, setWhModalOpen] = useState(false);
@@ -142,47 +150,60 @@ export const CategoriesView: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {categories.map((cat) => (
-            <div key={cat.id} className="ks-card p-4 flex flex-col justify-between gap-3">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className={`ks-badge ${PASTEL_TONE_META[cat.color].badgeClass}`}>
-                    {cat.code}
-                  </span>
-                  <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
-                    {catCountMap.get(cat.id) || 0} SKU
-                  </span>
+          {categories.map((cat) => {
+            const badge = getCategoryBadgeProps(cat.color);
+            return (
+              <div key={cat.id} className="ks-card p-4 flex flex-col justify-between gap-3">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={badge.className} style={badge.style}>
+                      {cat.code}
+                    </span>
+                    <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                      {catCountMap.get(cat.id) || 0} SKU
+                    </span>
+                  </div>
+                  <div className="mt-2 font-semibold text-sm">{cat.name}</div>
+                  {cat.description && (
+                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{cat.description}</p>
+                  )}
                 </div>
-                <div className="mt-2 font-semibold text-sm">{cat.name}</div>
-                {cat.description && (
-                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{cat.description}</p>
-                )}
-              </div>
 
-              <RoleGuard action="manage_categories">
-                <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
-                  <button
-                    type="button"
-                    onClick={() => openCatModal(cat)}
-                    className="ks-btn-ghost p-1.5"
-                    aria-label="แก้ไขหมวดหมู่"
-                  >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (window.confirm(`ลบหมวดหมู่ "${cat.name}"?`)) deleteCategory(cat.id);
-                    }}
-                    className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
-                    aria-label="ลบหมวดหมู่"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </RoleGuard>
-            </div>
-          ))}
+                <RoleGuard action="manage_categories">
+                  <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
+                    <Tooltip content="แก้ไขหมวดหมู่">
+                      <button
+                        type="button"
+                        onClick={() => openCatModal(cat)}
+                        className="ks-btn-ghost p-1.5"
+                        aria-label="แก้ไขหมวดหมู่"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="ลบหมวดหมู่">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            id: cat.id,
+                            name: cat.name,
+                            entityLabel: 'หมวดหมู่',
+                            warning: 'สินค้าที่อยู่ในหมวดหมู่นี้จะถูกเปลี่ยนเป็นไม่ระบุหมวดหมู่',
+                            data: { kind: 'category' },
+                          })
+                        }
+                        className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                        aria-label="ลบหมวดหมู่"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Tooltip>
+                  </div>
+                </RoleGuard>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -228,24 +249,34 @@ export const CategoriesView: React.FC = () => {
 
               <RoleGuard action="manage_categories">
                 <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
-                  <button
-                    type="button"
-                    onClick={() => openWhModal(wh)}
-                    className="ks-btn-ghost p-1.5"
-                    aria-label="แก้ไขจุดจัดเก็บ"
-                  >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (window.confirm(`ลบจุดจัดเก็บ "${wh.name}"?`)) deleteWarehouse(wh.id);
-                    }}
-                    className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
-                    aria-label="ลบจุดจัดเก็บ"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <Tooltip content="แก้ไขจุดจัดเก็บ">
+                    <button
+                      type="button"
+                      onClick={() => openWhModal(wh)}
+                      className="ks-btn-ghost p-1.5"
+                      aria-label="แก้ไขจุดจัดเก็บ"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="ลบจุดจัดเก็บ">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDeleteTarget({
+                          id: wh.id,
+                          name: wh.name,
+                          entityLabel: 'จุดจัดเก็บ',
+                          warning: 'สินค้าที่อยู่ในจุดจัดเก็บนี้จะถูกเปลี่ยนเป็นไม่ระบุจุดจัดเก็บ',
+                          data: { kind: 'warehouse' },
+                        })
+                      }
+                      className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                      aria-label="ลบจุดจัดเก็บ"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </Tooltip>
                 </div>
               </RoleGuard>
             </div>
@@ -289,23 +320,14 @@ export const CategoriesView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              โทนสีป้าย (Pastel Badge)
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+              สีป้ายหมวดหมู่
             </label>
-            <div className="flex items-center gap-2 flex-wrap">
-              {(Object.keys(PASTEL_TONE_META) as PastelTone[]).map((tone) => (
-                <button
-                  key={tone}
-                  type="button"
-                  onClick={() => setCatColor(tone)}
-                  className={`ks-badge ${PASTEL_TONE_META[tone].badgeClass} ${
-                    catColor === tone ? 'ring-2 ring-[var(--text-primary)]' : 'opacity-70'
-                  }`}
-                >
-                  {PASTEL_TONE_META[tone].label}
-                </button>
-              ))}
-            </div>
+            <ColorPicker
+              value={catColor}
+              onChange={setCatColor}
+              previewLabel={catCode || catName || 'ตัวอย่างป้ายสี'}
+            />
           </div>
 
           <div>
@@ -398,6 +420,20 @@ export const CategoriesView: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <DeleteDialog
+        open={Boolean(deleteTarget)}
+        payload={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(payload) => {
+          if (payload.data?.kind === 'warehouse') {
+            deleteWarehouse(payload.id);
+          } else {
+            deleteCategory(payload.id);
+          }
+          setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 };

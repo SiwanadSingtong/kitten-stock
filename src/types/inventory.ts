@@ -11,6 +11,8 @@ export type ViewMode = 'table' | 'grid';
 
 export type PastelTone = 'sage' | 'slate' | 'ochre' | 'rose' | 'neutral';
 
+export type CategoryColor = PastelTone | (string & {});
+
 export type InventoryRole = 'owner' | 'manager' | 'staff' | 'viewer';
 
 export type InventoryPermissionKey =
@@ -59,7 +61,7 @@ export interface CategoryItem {
   inventoryId: string;
   name: string;
   code: string;
-  color: PastelTone;
+  color: CategoryColor;
   description?: string;
   updatedAt: string;
 }
