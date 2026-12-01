@@ -1,8 +1,9 @@
 'use client';
 
-import { ArrowRight, LogIn, Moon, Sun, UserPlus } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LogIn, Moon, Sun, UserPlus } from 'lucide-react';
 import React, { useState } from 'react';
 import { FieldError } from '@/components/ui/FieldError';
+import { Tooltip, TooltipProvider } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { type FieldErrors, loginSchema, signupSchema, validateWithSchema } from '@/schemas';
@@ -13,6 +14,8 @@ export const AuthView: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -46,7 +49,8 @@ export const AuthView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center bg-(--bg-canvas) px-4 py-10">
+    <TooltipProvider delayDuration={180}>
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-(--bg-canvas) px-4 py-10">
       <div className="w-full max-w-md space-y-5 animate-ks-enter">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -65,14 +69,16 @@ export const AuthView: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="สลับโหมดสี"
-            className="ks-btn-secondary p-2"
-          >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          <Tooltip content={theme === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'}>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="สลับโหมดสี"
+              className="ks-btn-secondary p-2"
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+          </Tooltip>
         </div>
 
         <div className="ks-card p-6 space-y-5">
@@ -128,13 +134,27 @@ export const AuthView: React.FC = () => {
               <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 รหัสผ่าน
               </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="ks-input"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="ks-input pr-10"
+                />
+                <div className="absolute inset-y-0 right-1.5 flex items-center">
+                  <Tooltip content={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}>
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                      className="ks-btn-ghost p-1.5 text-(--text-muted) hover:text-(--text-primary)"
+                    >
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
               <FieldError message={fieldErrors.password} />
             </div>
 
@@ -143,13 +163,27 @@ export const AuthView: React.FC = () => {
                 <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ยืนยันรหัสผ่าน
                 </label>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="ks-input"
-                />
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="ks-input pr-10"
+                  />
+                  <div className="absolute inset-y-0 right-1.5 flex items-center">
+                    <Tooltip content={showConfirmPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}>
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={showConfirmPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                        className="ks-btn-ghost p-1.5 text-(--text-muted) hover:text-(--text-primary)"
+                      >
+                        {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                      </button>
+                    </Tooltip>
+                  </div>
+                </div>
                 <FieldError message={fieldErrors.confirmPassword} />
               </div>
             )}
@@ -192,5 +226,6 @@ export const AuthView: React.FC = () => {
         </div>
       </div>
     </div>
+    </TooltipProvider>
   );
 };
