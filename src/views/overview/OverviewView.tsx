@@ -187,7 +187,7 @@ export const OverviewView: React.FC = () => {
       </div>
 
       {/* Bento KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <div data-tour="overview-kpi" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}

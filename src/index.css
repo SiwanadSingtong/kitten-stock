@@ -539,3 +539,121 @@ html.dark .rdp-root.ks-rdp .rdp-today:not(.rdp-selected) .rdp-day_button {
   border-color: var(--border-strong);
   color: var(--text-primary);
 }
+
+/* Onboarding Product Tour (driver.js) matching Kitten Stock tokens */
+.driver-popover.ks-driver-popover {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 16px 18px;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.28);
+  font-family: var(--font-sans);
+  max-width: 340px;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-title {
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+  padding-right: 22px;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-description {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin-top: 6px;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-close-btn {
+  color: var(--text-muted);
+  transition: color 140ms ease;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-close-btn:hover {
+  color: var(--text-primary);
+}
+
+.driver-popover.ks-driver-popover .ks-driver-dont-show {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.driver-popover.ks-driver-popover .ks-driver-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.driver-popover.ks-driver-popover .ks-driver-checkbox input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--text-primary);
+  cursor: pointer;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-footer {
+  margin-top: 12px;
+  gap: 8px;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-progress-text {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.driver-popover.ks-driver-popover .driver-popover-prev-btn {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-prev-btn:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.driver-popover.ks-driver-popover .driver-popover-next-btn {
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-shadow: none;
+  transition: background-color 140ms ease;
+}
+
+.driver-popover.ks-driver-popover .driver-popover-next-btn:hover {
+  background-color: var(--btn-primary-hover);
+}
+
+.driver-popover.ks-driver-popover .driver-popover-arrow-side-left {
+  border-left-color: var(--bg-surface);
+}
+.driver-popover.ks-driver-popover .driver-popover-arrow-side-right {
+  border-right-color: var(--bg-surface);
+}
+.driver-popover.ks-driver-popover .driver-popover-arrow-side-top {
+  border-top-color: var(--bg-surface);
+}
+.driver-popover.ks-driver-popover .driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--bg-surface);
+}

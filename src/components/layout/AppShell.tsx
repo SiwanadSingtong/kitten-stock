@@ -23,6 +23,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { DemoOnboardingTour } from '@/components/onboarding/DemoOnboardingTour';
 import { Tooltip, TooltipProvider } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { formatCompactCurrency, getProductStockHealth } from '@/lib/format';
@@ -282,7 +283,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
         </div>
 
         {/* Inventory Switcher Popup Trigger */}
-        <div className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2'}>
+        <div data-tour="inventory-switcher" className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2'}>
           <Tooltip
             content={`เลือกคลังสินค้า (${activeInventory?.name || '-'})`}
             side="right"
@@ -316,7 +317,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
         </div>
 
         {/* Search Trigger */}
-        <div className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2.5'}>
+        <div data-tour="quick-search" className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2.5'}>
           <Tooltip content="ค้นหาทั้งคลัง (Ctrl + K)" side="right" disabled={!collapsed} className="w-full flex">
             <button
               type="button"
@@ -336,6 +337,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
 
         {/* Primary Navigation */}
         <nav
+          data-tour="sidebar-nav"
           className={`flex-1 min-h-0 py-1 space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain ${
             collapsed ? 'px-2' : 'px-2.5'
           }`}
@@ -447,6 +449,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
             <Tooltip content={theme === 'dark' ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'} side={collapsed ? 'right' : 'top'}>
               <button
                 type="button"
+                data-tour="theme-toggle"
                 onClick={toggleTheme}
                 aria-label="สลับโหมดสีสว่าง/มืด"
                 className="ks-btn-ghost p-2.5"
@@ -554,6 +557,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           })}
         </div>
       </nav>
+      <DemoOnboardingTour />
     </div>
     </TooltipProvider>
   );
