@@ -11,6 +11,7 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import Link from 'next/link';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
@@ -187,10 +188,17 @@ export const OverviewView: React.FC = () => {
 
       {/* Bento KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        <div className="ks-card p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0 }}
+          className="ks-card ks-card-interactive p-4"
+        >
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>{canViewCost ? 'มูลค่าสต็อกรวม (ราคาทุน)' : 'มูลค่าสต็อกรวม (ราคาขาย)'}</span>
-            <TrendingUp size={15} className="text-[var(--text-muted)]" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-sage-bg)] text-[var(--pastel-sage-text)]">
+              <TrendingUp size={14} />
+            </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono-num tracking-tight">
             {formatCurrency(canViewCost ? stats.totalCostValue : stats.totalRetailValue)}
@@ -200,12 +208,19 @@ export const OverviewView: React.FC = () => {
               ? `มูลค่าขายคาดการณ์ ${formatCurrency(stats.totalRetailValue)}`
               : 'ซ่อนข้อมูลราคาทุนตามสิทธิ์ของคุณ'}
           </div>
-        </div>
+        </motion.div>
 
-        <div className="ks-card p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.05 }}
+          className="ks-card ks-card-interactive p-4"
+        >
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>จำนวนสินค้าทั้งหมด</span>
-            <Package size={15} className="text-[var(--text-muted)]" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-slate-bg)] text-[var(--pastel-slate-text)]">
+              <Package size={14} />
+            </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono-num tracking-tight">
             {formatNumber(stats.activeSkuCount)} <span className="text-sm font-normal text-[var(--text-muted)]">SKU</span>
@@ -213,12 +228,19 @@ export const OverviewView: React.FC = () => {
           <div className="mt-1.5 text-[11px] text-[var(--text-muted)] font-mono-num">
             คงเหลือรวม {formatNumber(stats.totalUnits)} หน่วย
           </div>
-        </div>
+        </motion.div>
 
-        <div className="ks-card p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.1 }}
+          className="ks-card ks-card-interactive p-4"
+        >
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>แจ้งเตือนสต็อกต่ำ / หมด</span>
-            <AlertTriangle size={15} className="text-[var(--pastel-ochre-text)]" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-ochre-bg)] text-[var(--pastel-ochre-text)]">
+              <AlertTriangle size={14} />
+            </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono-num tracking-tight">
             {formatNumber(stats.lowStockCount + stats.outOfStockCount)}
@@ -227,12 +249,19 @@ export const OverviewView: React.FC = () => {
             <span className="ks-badge ks-badge-danger">หมด {stats.outOfStockCount}</span>
             <span className="ks-badge ks-badge-warning">ใกล้หมด {stats.lowStockCount}</span>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="ks-card p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.15 }}
+          className="ks-card ks-card-interactive p-4"
+        >
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>รายการเคลื่อนไหวทั้งหมด</span>
-            <ArrowLeftRight size={15} className="text-[var(--text-muted)]" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-neutral-bg)] text-[var(--pastel-neutral-text)]">
+              <ArrowLeftRight size={14} />
+            </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono-num tracking-tight">
             {formatNumber(movements.length)}
@@ -242,7 +271,7 @@ export const OverviewView: React.FC = () => {
               ? `กำไรขั้นต้นคาดการณ์ ${formatCurrency(stats.estimatedProfit)}`
               : `สมาชิกในคลัง ${activeMembers.length} คน`}
           </div>
-        </div>
+        </motion.div>
       </div>
 
       {/* Main Content Split */}
@@ -323,10 +352,13 @@ export const OverviewView: React.FC = () => {
                           {formatCurrency(cat.value)} ({cat.pct}%)
                         </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-[var(--bg-active)] overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{ width: `${Math.max(cat.pct, 3)}%`, backgroundColor: barColor }}
+                      <div className="h-2 w-full rounded-full bg-[var(--bg-active)] overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${Math.max(cat.pct, 3)}%` }}
+                          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                          className="h-full rounded-full"
+                          style={{ backgroundColor: barColor }}
                         />
                       </div>
                     </div>

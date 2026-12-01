@@ -1,9 +1,18 @@
 'use client';
 
-import { Check, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Tooltip } from './Tooltip';
 
+const EMPTY_SENTINEL = '__ks_empty__';
 const QUICK_ADD_SENTINEL = '__ks_quick_add__';
 
 export interface QuickAddSelectOption {
@@ -28,7 +37,7 @@ export const QuickAddSelect: React.FC<QuickAddSelectProps> = ({
   onChange,
   options,
   placeholder,
-  quickAddLabel = '＋ เพิ่มด่วน...',
+  quickAddLabel = 'เพิ่มด่วน...',
   quickAddPlaceholder = 'กรอกชื่อแล้วกด Enter...',
   canQuickAdd = true,
   onQuickAdd,
@@ -57,7 +66,7 @@ export const QuickAddSelect: React.FC<QuickAddSelectProps> = ({
 
   if (adding) {
     return (
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 animate-in fade-in-0 zoom-in-95 duration-150">
         <input
           ref={inputRef}
           type="text"
@@ -105,26 +114,43 @@ export const QuickAddSelect: React.FC<QuickAddSelectProps> = ({
   }
 
   return (
-    <select
-      value={value}
-      onChange={(e) => {
-        if (e.target.value === QUICK_ADD_SENTINEL) {
+    <Select
+      value={value || EMPTY_SENTINEL}
+      onValueChange={(nextVal) => {
+        if (nextVal === QUICK_ADD_SENTINEL) {
           setAdding(true);
           return;
         }
-        onChange(e.target.value);
+        onChange(nextVal === EMPTY_SENTINEL ? '' : nextVal);
       }}
-      className={`ks-input text-xs ${className}`}
     >
-      <option value="">{placeholder}</option>
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>
-          {opt.label}
-        </option>
-      ))}
-      {canQuickAdd && onQuickAdd && (
-        <option value={QUICK_ADD_SENTINEL}>{quickAddLabel}</option>
-      )}
-    </select>
+      <SelectTrigger className={className}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={EMPTY_SENTINEL} className="text-[var(--text-muted)]">
+          {placeholder}
+        </SelectItem>
+        {options.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value}>
+            {opt.label}
+          </SelectItem>
+        ))}
+        {canQuickAdd && onQuickAdd && (
+          <>
+            <SelectSeparator />
+            <SelectItem
+              value={QUICK_ADD_SENTINEL}
+              className="font-semibold text-[var(--pastel-slate-text)] focus:text-[var(--pastel-slate-text)]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Plus size={12} />
+                {quickAddLabel.replace(/^＋\s*/, '')}
+              </span>
+            </SelectItem>
+          </>
+        )}
+      </SelectContent>
+    </Select>
   );
 };

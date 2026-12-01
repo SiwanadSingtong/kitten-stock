@@ -18,11 +18,12 @@ import {
   Tags,
   Truck,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
-import { Tooltip } from '@/components/ui/Tooltip';
+import { Tooltip, TooltipProvider } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { formatCompactCurrency, getProductStockHealth } from '@/lib/format';
 import { canPerformAction, ROLE_META } from '@/lib/permissions';
@@ -204,7 +205,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
   const roleBadge = currentMembership ? ROLE_META[currentMembership.role] : null;
 
   return (
-    <div className="min-h-[100dvh] flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <TooltipProvider delayDuration={180}>
+      <div className="min-h-[100dvh] flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={`relative hidden lg:flex lg:shrink-0 lg:flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] sticky top-0 h-[100dvh] transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
@@ -266,7 +268,14 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 syncStatus === 'synced' ? 'ks-badge-positive' : 'ks-badge-neutral'
               }`}
             >
-              {syncStatus === 'synced' && <CloudCheck size={11} />}
+              {syncStatus === 'synced' ? (
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-60" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-current" />
+                </span>
+              ) : (
+                <CloudCheck size={11} />
+              )}
               {syncStatus === 'synced' ? 'Synced' : 'Local'}
             </span>
           )}
@@ -359,18 +368,25 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                           collapsed ? 'justify-center py-2 px-2' : 'justify-between px-2.5 py-1.5'
                         } ${
                           active
-                            ? 'bg-[var(--bg-active)] font-semibold text-[var(--text-primary)]'
+                            ? 'font-semibold text-[var(--text-primary)]'
                             : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                         }`}
                       >
-                        <span className="inline-flex items-center gap-2 min-w-0">
+                        {active && (
+                          <motion.span
+                            layoutId="ks-sidebar-active-pill"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            className="absolute inset-0 rounded-md bg-[var(--bg-active)]"
+                          />
+                        )}
+                        <span className="relative z-10 inline-flex items-center gap-2 min-w-0">
                           <Icon size={16} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
                           {!collapsed && <span className="truncate">{item.label}</span>}
                         </span>
 
                         {!collapsed && typeof item.count === 'number' && item.count > 0 && (
                           <span
-                            className={`font-mono-num text-[11px] shrink-0 ${
+                            className={`relative z-10 font-mono-num text-[11px] shrink-0 ${
                               item.urgent
                                 ? 'ks-badge ks-badge-warning px-1.5 py-0 text-[10px]'
                                 : 'text-[var(--text-muted)]'
@@ -381,7 +397,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                         )}
 
                         {collapsed && item.urgent && (
-                          <span className="absolute top-1.5 right-2 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
+                          <span className="absolute top-1.5 right-2 z-10 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
                         )}
                       </Link>
                     </Tooltip>
@@ -539,5 +555,6 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
         </div>
       </nav>
     </div>
+    </TooltipProvider>
   );
 };
