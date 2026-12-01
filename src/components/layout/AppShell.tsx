@@ -10,7 +10,8 @@ import {
   LogOut,
   Moon,
   Package,
-  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   Sun,
@@ -178,97 +179,104 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
     <div className="min-h-[100dvh] flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Collapsible Sidebar */}
       <aside
-        className={`hidden lg:flex lg:shrink-0 lg:flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] sticky top-0 h-[100dvh] overflow-hidden transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          collapsed ? 'lg:w-[76px]' : 'lg:w-64'
+        className={`relative hidden lg:flex lg:shrink-0 lg:flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] sticky top-0 h-[100dvh] transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          collapsed ? 'lg:w-[5rem]' : 'lg:w-64'
         }`}
       >
-        {/* Brand Header & Collapse Toggle */}
+        {/* Edge-Mounted Collapse / Expand Toggle */}
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          title={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
+          aria-label={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
+          aria-expanded={!collapsed}
+          className="flex items-center justify-center absolute -right-3.5 top-6 z-20 h-7 w-7 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-sm hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+        >
+          {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+        </button>
+
+        {/* Brand Header */}
         <div
-          className={`pt-5 pb-3 flex items-center ${
-            collapsed ? 'flex-col gap-2 px-2' : 'justify-between px-4'
+          className={`pt-5 pb-3.5 flex items-center ${
+            collapsed ? 'justify-center px-2' : 'justify-between px-4'
           }`}
         >
-          <Link href="/" title="KITTEN — Stock & Inventory" className="flex items-center gap-2.5 min-w-0">
-            <div className="h-8 w-8 shrink-0 rounded-[7px] bg-[var(--text-primary)] text-[var(--text-inverse)] flex items-center justify-center font-editorial text-lg leading-none">
-              K
-            </div>
-            <div
-              className={`overflow-hidden transition-all duration-200 ${
-                collapsed ? 'w-0 opacity-0' : 'w-auto opacity-100'
-              }`}
-            >
-              <div className="font-editorial text-2xl leading-none tracking-tight whitespace-nowrap">
-                KITTEN
+          <Link
+            href="/"
+            title="KITTEN — Stock & Inventory"
+            className={`flex items-center min-w-0 ${collapsed ? 'justify-center' : 'gap-2.5'}`}
+          >
+            <img
+              src="/icon.svg"
+              alt="Kitten Stock"
+              width={36}
+              height={36}
+              className="h-9 w-9 shrink-0"
+            />
+            {!collapsed && (
+              <div className="min-w-0">
+                <div className="font-editorial text-2xl leading-none tracking-tight whitespace-nowrap">
+                  KITTEN
+                </div>
+                <div className="text-[10.5px] uppercase tracking-[0.14em] text-[var(--text-muted)] mt-0.5 whitespace-nowrap">
+                  Stock Vault
+                </div>
               </div>
-              <div className="text-[10px] uppercase tracking-[0.14em] text-[var(--text-muted)] mt-0.5 whitespace-nowrap">
-                Stock Vault
-              </div>
-            </div>
+            )}
           </Link>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!collapsed && (
-              <span
-                className={`ks-badge ${
-                  syncStatus === 'synced' ? 'ks-badge-positive' : 'ks-badge-neutral'
-                }`}
-              >
-                {syncStatus === 'synced' && <CloudCheck size={11} />}
-                {syncStatus === 'synced' ? 'Synced' : 'Local'}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              title={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
-              aria-label={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
-              className="ks-btn-ghost p-1.5"
+          {!collapsed && (
+            <span
+              className={`ks-badge shrink-0 ${
+                syncStatus === 'synced' ? 'ks-badge-positive' : 'ks-badge-neutral'
+              }`}
             >
-              <PanelLeft size={16} />
-            </button>
-          </div>
+              {syncStatus === 'synced' && <CloudCheck size={12} />}
+              {syncStatus === 'synced' ? 'Synced' : 'Local'}
+            </span>
+          )}
         </div>
 
         {/* Inventory Switcher Popup Trigger */}
-        <div className={collapsed ? 'px-3 mb-2' : 'px-4 mb-2.5'}>
+        <div className={collapsed ? 'px-3 mb-2.5' : 'px-4 mb-2.5'}>
           <button
             type="button"
             onClick={() => setInventorySwitcherOpen(true)}
             title={`เลือกคลังสินค้า (ปัจจุบัน: ${activeInventory?.name || '-'})`}
             className={`w-full flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] transition-colors text-left ${
-              collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-3 py-2'
+              collapsed ? 'justify-center p-2.5' : 'justify-between gap-2 px-3 py-2.5'
             }`}
           >
-            <span className="flex items-center gap-2 min-w-0">
-              <Building2 size={15} className="shrink-0 text-[var(--text-secondary)]" />
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Building2 size={17} className="shrink-0 text-[var(--text-secondary)]" />
               {!collapsed && (
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-[var(--text-primary)] truncate">
                     {activeInventory?.name || 'เลือกคลังสินค้า'}
                   </span>
-                  <span className="block text-[10.5px] text-[var(--text-muted)] truncate">
+                  <span className="block text-[11px] text-[var(--text-muted)] truncate">
                     {activeInventory?.code} · {inventories.length} คลัง
                     {roleBadge ? ` · ${currentMembership?.role}` : ''}
                   </span>
                 </span>
               )}
             </span>
-            {!collapsed && <ChevronsUpDown size={14} className="shrink-0 text-[var(--text-muted)]" />}
+            {!collapsed && <ChevronsUpDown size={15} className="shrink-0 text-[var(--text-muted)]" />}
           </button>
         </div>
 
         {/* Search Trigger */}
-        <div className={collapsed ? 'px-3 mb-2' : 'px-4 mb-3'}>
+        <div className={collapsed ? 'px-3 mb-2.5' : 'px-4 mb-3'}>
           <button
             type="button"
             onClick={onOpenSearch}
             title="ค้นหาทั้งคลัง (Ctrl + K)"
             className={`w-full flex items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors ${
-              collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-3 py-2'
+              collapsed ? 'justify-center p-2.5' : 'justify-between gap-2 px-3 py-2.5'
             }`}
           >
             <span className="inline-flex items-center gap-2">
-              <Search size={14} className="shrink-0" />
+              <Search size={16} className="shrink-0" />
               {!collapsed && <span className="whitespace-nowrap">ค้นหาสินค้า / SKU...</span>}
             </span>
             {!collapsed && <kbd className="ks-kbd">Ctrl K</kbd>}
@@ -277,15 +285,15 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
 
         {/* Primary Navigation */}
         <nav
-          className={`flex-1 py-1 space-y-3 overflow-y-auto overflow-x-hidden ${
+          className={`flex-1 py-1 space-y-3.5 overflow-y-auto overflow-x-hidden ${
             collapsed ? 'px-2.5' : 'px-3'
           }`}
           aria-label="เมนูหลัก"
         >
           {navGroups.map((group) => (
-            <div key={group.groupLabel} className="space-y-0.5">
+            <div key={group.groupLabel} className="space-y-1">
               {!collapsed ? (
-                <div className="px-3 pt-1 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">
+                <div className="px-3 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">
                   {group.groupLabel}
                 </div>
               ) : (
@@ -300,8 +308,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                     <Link
                       href={item.href}
                       title={`${item.label} (Alt + ${item.hotkey})`}
-                      className={`relative w-full flex items-center rounded-md text-[13.5px] transition-colors ${
-                        collapsed ? 'justify-center py-2.5 px-2' : 'justify-between px-3 py-2'
+                      className={`relative w-full flex items-center rounded-md text-sm transition-colors ${
+                        collapsed ? 'justify-center py-2.5 px-2' : 'justify-between px-3 py-2.5'
                       } ${
                         active
                           ? 'bg-[var(--bg-active)] font-semibold text-[var(--text-primary)]'
@@ -309,15 +317,15 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                       }`}
                     >
                       <span className="inline-flex items-center gap-2.5 min-w-0">
-                        <Icon size={17} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
+                        <Icon size={19} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
                         {!collapsed && <span className="truncate">{item.label}</span>}
                       </span>
 
                       {!collapsed && typeof item.count === 'number' && item.count > 0 && (
                         <span
-                          className={`font-mono-num text-[11px] shrink-0 ${
+                          className={`font-mono-num text-xs shrink-0 ${
                             item.urgent
-                              ? 'ks-badge ks-badge-warning px-1.5 py-0 text-[10px]'
+                              ? 'ks-badge ks-badge-warning px-1.5 py-0 text-[10.5px]'
                               : 'text-[var(--text-muted)]'
                           }`}
                         >
@@ -326,7 +334,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                       )}
 
                       {collapsed && item.urgent && (
-                        <span className="absolute top-1.5 right-2 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
+                        <span className="absolute top-2 right-2.5 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
                       )}
                     </Link>
                   </RoleGuard>
@@ -345,24 +353,24 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           {!collapsed && (
             <Link
               href="/products"
-              className="block w-full text-left rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 hover:border-[var(--border-strong)] transition-colors"
+              className="block w-full text-left rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-3 hover:border-[var(--border-strong)] transition-colors"
             >
-              <div className="text-[11px] text-[var(--text-secondary)]">
+              <div className="text-xs text-[var(--text-secondary)]">
                 {canViewCost ? 'มูลค่าสต็อกตามทุน' : 'มูลค่าสต็อกราคาขาย'}
               </div>
-              <div className="mt-0.5 text-base font-semibold font-mono-num tracking-tight">
+              <div className="mt-0.5 text-lg font-semibold font-mono-num tracking-tight">
                 {formatCurrency(canViewCost ? totalCostValue : totalRetailValue)}
               </div>
             </Link>
           )}
 
           {!collapsed && (
-            <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2">
+            <div className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2.5">
               <div className="min-w-0">
                 <div className="text-xs font-semibold font-mono-num truncate">
                   @{authUser?.username || 'kitten_owner'}
                 </div>
-                <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+                <div className="text-[11px] text-[var(--text-muted)] truncate">
                   {roleBadge ? roleBadge.label : 'โหมด Local Demo'}
                 </div>
               </div>
@@ -373,14 +381,14 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 aria-label="ออกจากระบบ"
                 className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)] shrink-0"
               >
-                <LogOut size={15} />
+                <LogOut size={16} />
               </button>
             </div>
           )}
 
           <div
-            className={`flex items-center pt-1 border-t border-[var(--border-hairline)] ${
-              collapsed ? 'flex-col gap-1' : 'justify-between gap-1'
+            className={`flex items-center pt-1.5 border-t border-[var(--border-hairline)] ${
+              collapsed ? 'flex-col gap-1.5' : 'justify-between gap-1.5'
             }`}
           >
             <RoleGuard tab="settings">
@@ -388,14 +396,14 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 href="/settings"
                 title="ตั้งค่า & สิทธิ์สมาชิก"
                 className={`inline-flex items-center rounded-md text-xs font-medium transition-colors ${
-                  collapsed ? 'justify-center p-2' : 'flex-1 gap-2 px-2.5 py-1.5'
+                  collapsed ? 'justify-center p-2.5' : 'flex-1 gap-2 px-2.5 py-2'
                 } ${
                   isRouteActive('/settings')
                     ? 'bg-[var(--bg-active)] text-[var(--text-primary)] font-semibold'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <Settings size={16} />
+                <Settings size={18} />
                 {!collapsed && <span className="whitespace-nowrap">ตั้งค่า & สมาชิก</span>}
               </Link>
             </RoleGuard>
@@ -405,9 +413,9 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
               onClick={toggleTheme}
               aria-label="สลับโหมดสีสว่าง/มืด"
               title="สลับโหมดสว่าง / มืด"
-              className="ks-btn-ghost p-2"
+              className="ks-btn-ghost p-2.5"
             >
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
           </div>
         </div>
@@ -421,9 +429,13 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
             onClick={() => setInventorySwitcherOpen(true)}
             className="flex items-center gap-2 min-w-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1.5"
           >
-            <div className="h-6 w-6 shrink-0 rounded-[5px] bg-[var(--text-primary)] text-[var(--text-inverse)] flex items-center justify-center font-editorial text-sm leading-none">
-              K
-            </div>
+            <img
+              src="/icon.svg"
+              alt="Kitten Stock"
+              width={24}
+              height={24}
+              className="h-6 w-6 shrink-0"
+            />
             <div className="min-w-0 text-left">
               <div className="text-xs font-semibold truncate max-w-[135px]">
                 {activeInventory?.name || 'เลือกคลัง'}

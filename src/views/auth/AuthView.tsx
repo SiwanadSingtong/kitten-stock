@@ -50,9 +50,13 @@ export const AuthView: React.FC = () => {
       <div className="w-full max-w-md space-y-5 animate-ks-enter">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-[8px] bg-[var(--text-primary)] text-[var(--text-inverse)] flex items-center justify-center font-editorial text-xl">
-              K
-            </div>
+            <img
+              src="/icon.svg"
+              alt="Kitten Stock"
+              width={36}
+              height={36}
+              className="h-9 w-9 shrink-0"
+            />
             <div>
               <div className="font-editorial text-2xl leading-none">KITTEN</div>
               <div className="text-[10.5px] uppercase tracking-[0.14em] text-[var(--text-muted)]">

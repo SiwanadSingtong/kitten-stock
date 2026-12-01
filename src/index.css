@@ -84,6 +84,7 @@ html.dark {
 
 /* Mobile-Native Platform Baseline */
 html {
+  font-size: 17px;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
@@ -91,6 +92,12 @@ html {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   line-height: 1.55;
+}
+
+@media (min-width: 1024px) {
+  html {
+    font-size: 17.5px;
+  }
 }
 
 body {
