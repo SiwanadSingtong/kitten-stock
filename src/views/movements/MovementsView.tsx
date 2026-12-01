@@ -169,11 +169,15 @@ export const MovementsView: React.FC = () => {
             <button
               type="button"
               onClick={openCreateModal}
+              title="บันทึกรายการ (คีย์ลัด N)"
+              aria-keyshortcuts="n"
               className="ks-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
             >
               <Plus size={14} />
               บันทึกรายการ
-              <kbd className="ks-kbd ml-1 hidden sm:inline">N</kbd>
+              <kbd className="ks-kbd ml-1 hidden sm:inline-flex" aria-hidden="true">
+                N
+              </kbd>
             </button>
           )}
         </div>

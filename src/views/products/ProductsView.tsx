@@ -257,11 +257,15 @@ export const ProductsView: React.FC = () => {
             <button
               type="button"
               onClick={openCreateModal}
+              title="เพิ่มสินค้า (คีย์ลัด N)"
+              aria-keyshortcuts="n"
               className="ks-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
             >
               <Plus size={14} />
               เพิ่มสินค้า
-              <kbd className="ks-kbd ml-1 hidden sm:inline">N</kbd>
+              <kbd className="ks-kbd ml-1 hidden sm:inline-flex" aria-hidden="true">
+                N
+              </kbd>
             </button>
           </RoleGuard>
         </div>

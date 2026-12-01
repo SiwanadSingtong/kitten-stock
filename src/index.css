@@ -141,10 +141,6 @@ a,
   }
 }
 
-html.dark .ks-btn-primary kbd {
-  background-color: rgba(22, 29, 43, 0.14);
-}
-
 /* Typography & Utility Classes */
 .font-editorial {
   font-family: var(--font-serif);
@@ -257,15 +253,42 @@ html.dark .ks-btn-primary kbd {
   }
 }
 
-.ks-kbd {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  line-height: 1;
-  padding: 3px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border-hairline);
-  background-color: var(--bg-subtle);
-  color: var(--text-secondary);
+@layer components {
+  .ks-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+    min-width: 1.25rem;
+    padding: 3px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    border-bottom-width: 2px;
+    background-color: var(--bg-subtle);
+    color: var(--text-secondary);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.06);
+  }
+}
+
+.ks-btn-primary .ks-kbd {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  border-bottom-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+html.dark .ks-btn-primary .ks-kbd {
+  background-color: #ffffff;
+  border-color: rgba(22, 29, 43, 0.24);
+  border-bottom-color: rgba(22, 29, 43, 0.38);
+  color: #161d2b;
+  font-weight: 700;
+  box-shadow: 0 1px 0 rgba(22, 29, 43, 0.2);
 }
 
 /* Muted Pastel Badges */
