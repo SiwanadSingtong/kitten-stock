@@ -123,7 +123,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
                 onChange(format(new Date(), 'yyyy-MM-dd'));
                 setOpen(false);
               }}
-              className="ks-badge ks-badge-info cursor-pointer hover:opacity-90"
+              className="ks-badge ks-badge-neutral cursor-pointer hover:opacity-85 transition-opacity"
             >
               เลือกวันนี้
             </button>

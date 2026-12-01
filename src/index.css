@@ -428,9 +428,9 @@ html.dark .ks-btn-primary .ks-kbd {
 }
 
 /* Minimalist Editorial Calendar (react-day-picker) matching Kitten Stock tokens */
-.ks-rdp {
-  --rdp-accent-color: #2b6f9e;
-  --rdp-accent-background-color: var(--pastel-slate-bg);
+.rdp-root.ks-rdp {
+  --rdp-accent-color: var(--btn-primary-bg);
+  --rdp-accent-background-color: var(--bg-active);
   --rdp-day-height: 36px;
   --rdp-day-width: 36px;
   --rdp-day_button-height: 34px;
@@ -443,74 +443,87 @@ html.dark .ks-btn-primary .ks-kbd {
   margin: 0;
 }
 
-html.dark .ks-rdp {
+html.dark .rdp-root.ks-rdp {
   --rdp-accent-color: #62aef0;
+  --rdp-accent-background-color: var(--pastel-slate-bg);
 }
 
-.ks-rdp .rdp-month_caption {
+.rdp-root.ks-rdp .rdp-month_caption {
   font-weight: 600;
   font-size: 13.5px;
   color: var(--text-primary);
   padding: 2px 4px 8px;
 }
 
-.ks-rdp .rdp-weekdays {
+.rdp-root.ks-rdp .rdp-weekdays {
   background-color: var(--bg-subtle);
   border-radius: 6px;
 }
 
-.ks-rdp .rdp-weekday {
+.rdp-root.ks-rdp .rdp-weekday {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
   padding: 6px 0;
 }
 
-.ks-rdp .rdp-weekday:first-child,
-.ks-rdp .rdp-weekday:last-child {
+.rdp-root.ks-rdp .rdp-weekday:first-child,
+.rdp-root.ks-rdp .rdp-weekday:last-child {
   color: var(--pastel-rose-text);
 }
 
-.ks-rdp .rdp-day_button {
+.rdp-root.ks-rdp .rdp-day_button {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  border-radius: 8px;
   transition: background-color 140ms ease, color 140ms ease, transform 100ms ease;
 }
 
-.ks-rdp .rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover {
+.rdp-root.ks-rdp .rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover {
   background-color: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.ks-rdp .rdp-selected .rdp-day_button {
+.rdp-root.ks-rdp .rdp-selected .rdp-day_button {
   background-color: var(--rdp-accent-color);
-  color: #ffffff;
+  color: var(--btn-primary-text);
+  border: 1px solid transparent;
+  border-radius: 8px;
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(43, 111, 158, 0.32);
+  box-shadow: 0 2px 6px rgba(20, 20, 19, 0.18);
 }
 
-html.dark .ks-rdp .rdp-selected .rdp-day_button {
+html.dark .rdp-root.ks-rdp .rdp-selected .rdp-day_button {
   color: #161d2b;
   box-shadow: 0 2px 10px rgba(98, 174, 240, 0.28);
 }
 
-.ks-rdp .rdp-today:not(.rdp-selected) .rdp-day_button {
-  background-color: var(--pastel-slate-bg);
-  color: var(--pastel-slate-text);
+.rdp-root.ks-rdp .rdp-today:not(.rdp-selected) .rdp-day_button {
+  background-color: var(--bg-active);
+  color: var(--text-primary);
   border: 1px solid var(--border-strong);
   font-weight: 600;
 }
 
-.ks-rdp .rdp-outside {
+html.dark .rdp-root.ks-rdp .rdp-today:not(.rdp-selected) .rdp-day_button {
+  background-color: var(--pastel-slate-bg);
+  color: var(--pastel-slate-text);
+}
+
+.rdp-root.ks-rdp .rdp-outside {
   opacity: 0.35;
 }
 
-.ks-rdp .rdp-nav {
+.rdp-root.ks-rdp .rdp-nav {
   gap: 4px;
 }
 
-.ks-rdp .rdp-button_previous,
-.ks-rdp .rdp-button_next {
+.rdp-root.ks-rdp .rdp-chevron {
+  fill: currentColor;
+}
+
+.rdp-root.ks-rdp .rdp-button_previous,
+.rdp-root.ks-rdp .rdp-button_next {
   width: 28px;
   height: 28px;
   border: 1px solid var(--border-hairline);
@@ -520,8 +533,8 @@ html.dark .ks-rdp .rdp-selected .rdp-day_button {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.ks-rdp .rdp-button_previous:hover,
-.ks-rdp .rdp-button_next:hover {
+.rdp-root.ks-rdp .rdp-button_previous:hover,
+.rdp-root.ks-rdp .rdp-button_next:hover {
   background-color: var(--bg-hover);
   border-color: var(--border-strong);
   color: var(--text-primary);
