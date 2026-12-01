@@ -15,6 +15,52 @@ export function createEmptyInventoryStore(): InventoryStoreData {
   };
 }
 
+export function createFreshMemberStore(
+  currentUserId: string,
+  currentUsername: string
+): InventoryStoreData {
+  const now = new Date().toISOString();
+  const invId = `inv_${currentUserId.slice(0, 8)}`;
+
+  return {
+    inventories: [
+      {
+        id: invId,
+        name: 'คลังสินค้าหลัก',
+        code: 'MAIN-01',
+        description: 'คลังสินค้าเริ่มต้นสำหรับบัญชีของคุณ',
+        ownerId: currentUserId,
+        ownerUsername: currentUsername,
+        currency: 'THB',
+        allowNegativeStock: false,
+        defaultMinStock: 5,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    members: [
+      {
+        id: `mem_${currentUserId.slice(0, 8)}`,
+        inventoryId: invId,
+        userId: currentUserId,
+        username: currentUsername,
+        displayName: currentUsername,
+        role: 'owner',
+        permissions: getDefaultPermissionsForRole('owner'),
+        status: 'active',
+        invitedBy: currentUsername,
+        joinedAt: now,
+      },
+    ],
+    categories: [],
+    warehouses: [],
+    suppliers: [],
+    products: [],
+    movements: [],
+    stockCounts: [],
+  };
+}
+
 export function createSampleInventoryStore(
   currentUserId = 'local-owner',
   currentUsername = 'kitten_owner'

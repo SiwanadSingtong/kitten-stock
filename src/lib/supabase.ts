@@ -93,3 +93,34 @@ export function extractDisplayUsername(
   }
   return email;
 }
+
+export function translateAuthError(message?: string | null): string {
+  const raw = (message || '').trim();
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('invalid login credentials')) {
+    return 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'บัญชีนี้ยังไม่ได้ยืนยันอีเมล กรุณาตรวจสอบกล่องข้อความของคุณ';
+  }
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return 'ชื่อผู้ใช้หรืออีเมลนี้ถูกสมัครใช้งานแล้ว';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร';
+  }
+  if (lower.includes('unable to validate email') || lower.includes('invalid email')) {
+    return 'รูปแบบชื่อผู้ใช้หรืออีเมลไม่ถูกต้อง';
+  }
+  if (lower.includes('rate limit') || lower.includes('for security purposes') || lower.includes('too many requests')) {
+    return 'ทำรายการบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง';
+  }
+  if (lower.includes('user not found')) {
+    return 'ไม่พบบัญชีผู้ใช้นี้ในระบบ';
+  }
+  if (lower.includes('network') || lower.includes('failed to fetch')) {
+    return 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบอินเทอร์เน็ต';
+  }
+  return raw || 'เกิดข้อผิดพลาดในการยืนยันตัวตน กรุณาลองใหม่อีกครั้ง';
+}

@@ -3,7 +3,11 @@
 import type { User } from '@supabase/supabase-js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { InventoryContext, type AuthActionResult, type InventoryContextValue } from '@/context/InventoryContext';
-import { createEmptyInventoryStore, createSampleInventoryStore } from '@/data/sampleInventory';
+import {
+  createEmptyInventoryStore,
+  createFreshMemberStore,
+  createSampleInventoryStore,
+} from '@/data/sampleInventory';
 import { createId, getTodayDateString } from '@/lib/format';
 import { getDefaultPermissionsForRole } from '@/lib/permissions';
 import {
@@ -11,6 +15,7 @@ import {
   isSupabaseConfigured,
   normalizeUsername,
   supabase,
+  translateAuthError,
   usernameToSupabaseEmail,
 } from '@/lib/supabase';
 import { invalidateInventorySearchCache } from '@/lib/useInventorySearch';
@@ -24,9 +29,14 @@ import type {
 } from '@/types/inventory';
 
 const STORAGE_KEY = 'kitten_stock_store_v1';
+const USER_STORAGE_PREFIX = 'kitten_stock_store_user_';
 const ACTIVE_INV_KEY = 'kitten_stock_active_inv_v1';
 const THEME_KEY = 'kitten_stock_theme_v1';
 const GUEST_MODE_KEY = 'kitten_stock_guest_mode_v1';
+
+function getStorageKeyForUser(userId?: string | null): string {
+  return userId ? `${USER_STORAGE_PREFIX}${userId}` : STORAGE_KEY;
+}
 
 function mapSupabaseUser(user: User): AuthUserInfo {
   return {
@@ -36,24 +46,30 @@ function mapSupabaseUser(user: User): AuthUserInfo {
   };
 }
 
-function loadInitialStore(): InventoryStoreData {
+function loadStoreForUser(user?: AuthUserInfo | null): InventoryStoreData {
   if (typeof window === 'undefined') return createEmptyInventoryStore();
+  const key = getStorageKeyForUser(user?.id);
+  const createFallback = () =>
+    user
+      ? createFreshMemberStore(user.id, user.username)
+      : createSampleInventoryStore();
+
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) {
-      const sample = createSampleInventoryStore();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sample));
-      return sample;
+      const fresh = createFallback();
+      localStorage.setItem(key, JSON.stringify(fresh));
+      return fresh;
     }
     const parsed = JSON.parse(raw) as InventoryStoreData;
     if (!parsed || !Array.isArray(parsed.inventories) || parsed.inventories.length === 0) {
-      const sample = createSampleInventoryStore();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sample));
-      return sample;
+      const fresh = createFallback();
+      localStorage.setItem(key, JSON.stringify(fresh));
+      return fresh;
     }
     return parsed;
   } catch {
-    return createSampleInventoryStore();
+    return createFallback();
   }
 }
 
@@ -90,7 +106,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setTheme('dark');
     }
 
-    const initial = loadInitialStore();
+    const initial = loadStoreForUser(null);
     setStore(initial);
 
     const savedInvId = localStorage.getItem(ACTIVE_INV_KEY);
@@ -121,6 +137,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
+  const applyUserStore = useCallback((user: AuthUserInfo | null) => {
+    const userStore = loadStoreForUser(user);
+    setStore(userStore);
+    const savedInvId = localStorage.getItem(ACTIVE_INV_KEY);
+    const validInv = userStore.inventories.find((i) => i.id === savedInvId);
+    setActiveInventoryId(validInv ? validInv.id : userStore.inventories[0]?.id || '');
+    setStoreRevision((r) => r + 1);
+    void invalidateInventorySearchCache();
+  }, []);
+
   // Supabase Auth Listener
   useEffect(() => {
     if (!supabase) {
@@ -131,7 +157,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
       if (data.session?.user) {
-        setAuthUser(mapSupabaseUser(data.session.user));
+        const mapped = mapSupabaseUser(data.session.user);
+        setAuthUser(mapped);
+        applyUserStore(mapped);
         setSyncStatus('synced');
       }
       setAuthLoading(false);
@@ -139,10 +167,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        setAuthUser(mapSupabaseUser(session.user));
+        const mapped = mapSupabaseUser(session.user);
+        setAuthUser(mapped);
+        applyUserStore(mapped);
         setSyncStatus('synced');
       } else {
         setAuthUser(null);
+        applyUserStore(null);
         setSyncStatus('local');
       }
     });
@@ -151,14 +182,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, []);
+  }, [applyUserStore]);
+
+  const activeStorageKey = getStorageKeyForUser(authUser?.id);
 
   const commitStore = useCallback(
     (updater: (prev: InventoryStoreData) => InventoryStoreData) => {
       setStore((prev) => {
         const next = updater(prev);
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          localStorage.setItem(activeStorageKey, JSON.stringify(next));
         } catch {
           // ignore storage quota errors
         }
@@ -167,7 +200,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setStoreRevision((r) => r + 1);
       void invalidateInventorySearchCache();
     },
-    []
+    [activeStorageKey]
   );
 
   const currentUserId = authUser?.id || 'local-owner';
@@ -794,7 +827,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       const email = usernameToSupabaseEmail(username);
       const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: translateAuthError(error.message) };
       showToast('เข้าสู่ระบบสำเร็จ');
       return { ok: true };
     },
@@ -809,12 +842,20 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       const cleaned = normalizeUsername(username);
       const email = usernameToSupabaseEmail(cleaned);
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: { data: { username: cleaned } },
       });
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: translateAuthError(error.message) };
+      if (data.user) {
+        const fresh = createFreshMemberStore(data.user.id, cleaned);
+        try {
+          localStorage.setItem(getStorageKeyForUser(data.user.id), JSON.stringify(fresh));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
       showToast('สมัครสมาชิกเรียบร้อยแล้ว');
       return { ok: true };
     },
