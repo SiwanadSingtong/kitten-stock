@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Building2,
+  Loader2,
   Package,
   Plus,
   TrendingUp,
@@ -28,6 +29,7 @@ import {
   STOCK_HEALTH_META,
 } from '@/lib/format';
 import { canPerformAction, ROLE_META } from '@/lib/permissions';
+import { useActionLoading } from '@/lib/useActionLoading';
 import type { ProductItem } from '@/types/inventory';
 
 export const OverviewView: React.FC = () => {
@@ -46,6 +48,7 @@ export const OverviewView: React.FC = () => {
   const [quickInProduct, setQuickInProduct] = useState<ProductItem | null>(null);
   const [quickQty, setQuickQty] = useState('10');
   const [quickRef, setQuickRef] = useState('');
+  const quickInAction = useActionLoading();
 
   const canViewCost = canPerformAction(currentMembership, 'view_cost_price');
 
@@ -111,7 +114,7 @@ export const OverviewView: React.FC = () => {
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const recentMovements = movements.slice(0, 6);
 
-  const handleQuickStockIn = (e: React.FormEvent) => {
+  const handleQuickStockIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickInProduct) return;
     const qty = Number(quickQty);
@@ -119,20 +122,22 @@ export const OverviewView: React.FC = () => {
       showToast('กรุณาระบุจำนวนรับเข้าที่มากกว่า 0');
       return;
     }
-    const res = recordStockMovement({
-      productId: quickInProduct.id,
-      type: 'IN',
-      quantity: qty,
-      unitCost: quickInProduct.costPrice,
-      referenceNo: quickRef || undefined,
-      note: 'รับเติมสต็อกด่วนจากหน้าภาพรวม',
-      movementDate: getTodayDateString(),
+    await quickInAction.run(() => {
+      const res = recordStockMovement({
+        productId: quickInProduct.id,
+        type: 'IN',
+        quantity: qty,
+        unitCost: quickInProduct.costPrice,
+        referenceNo: quickRef || undefined,
+        note: 'รับเติมสต็อกด่วนจากหน้าภาพรวม',
+        movementDate: getTodayDateString(),
+      });
+      if (res.ok) {
+        setQuickInProduct(null);
+        setQuickQty('10');
+        setQuickRef('');
+      }
     });
-    if (res.ok) {
-      setQuickInProduct(null);
-      setQuickQty('10');
-      setQuickRef('');
-    }
   };
 
   const roleMeta = currentMembership ? ROLE_META[currentMembership.role] : null;
@@ -448,13 +453,19 @@ export const OverviewView: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
+              disabled={quickInAction.loading}
               onClick={() => setQuickInProduct(null)}
-              className="ks-btn-secondary px-3.5 py-2 text-xs"
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
             >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              ยืนยันรับเข้าสต็อก
+            <button
+              type="submit"
+              disabled={quickInAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {quickInAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {quickInAction.loading ? 'กำลังบันทึก...' : 'ยืนยันรับเข้าสต็อก'}
             </button>
           </div>
         </form>

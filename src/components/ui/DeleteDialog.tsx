@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, Trash2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
 import React from 'react';
 import {
   AlertDialog,
@@ -117,7 +117,7 @@ export function DeleteDialog<T = unknown>({
                   color: '#ffffff',
                 }}
               >
-                <Trash2 size={14} />
+                {loading ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
                 {loading ? 'กำลังดำเนินการ...' : confirmLabel}
               </button>
             </AlertDialogAction>

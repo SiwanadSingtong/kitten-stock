@@ -1,6 +1,6 @@
 'use client';
 
-import { MapPin, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
+import { Loader2, MapPin, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { ColorPicker } from '@/components/ui/ColorPicker';
@@ -10,6 +10,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { getCategoryBadgeProps } from '@/lib/format';
+import { useActionLoading } from '@/lib/useActionLoading';
 import {
   categoryFormSchema,
   type FieldErrors,
@@ -43,6 +44,9 @@ export const CategoriesView: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<
     DeleteDialogPayload<{ kind: 'category' | 'warehouse' }> | null
   >(null);
+  const catSaveAction = useActionLoading();
+  const whSaveAction = useActionLoading();
+  const deleteAction = useActionLoading();
 
   // Warehouse Modal State
   const [whModalOpen, setWhModalOpen] = useState(false);
@@ -79,7 +83,7 @@ export const CategoriesView: React.FC = () => {
     setCatModalOpen(true);
   };
 
-  const handleSaveCat = (e: React.FormEvent) => {
+  const handleSaveCat = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = validateWithSchema(categoryFormSchema, {
       name: catName,
@@ -91,8 +95,10 @@ export const CategoriesView: React.FC = () => {
       setCatErrors(res.fieldErrors);
       return;
     }
-    saveCategory({ id: editingCat?.id, ...res.data });
-    setCatModalOpen(false);
+    await catSaveAction.run(() => {
+      saveCategory({ id: editingCat?.id, ...res.data });
+      setCatModalOpen(false);
+    });
   };
 
   const openWhModal = (item?: WarehouseLocation) => {
@@ -105,7 +111,7 @@ export const CategoriesView: React.FC = () => {
     setWhModalOpen(true);
   };
 
-  const handleSaveWh = (e: React.FormEvent) => {
+  const handleSaveWh = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = validateWithSchema(warehouseFormSchema, {
       name: whName,
@@ -117,8 +123,10 @@ export const CategoriesView: React.FC = () => {
       setWhErrors(res.fieldErrors);
       return;
     }
-    saveWarehouse({ id: editingWh?.id, ...res.data });
-    setWhModalOpen(false);
+    await whSaveAction.run(() => {
+      saveWarehouse({ id: editingWh?.id, ...res.data });
+      setWhModalOpen(false);
+    });
   };
 
   return (
@@ -344,11 +352,21 @@ export const CategoriesView: React.FC = () => {
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
-            <button type="button" onClick={() => setCatModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
+            <button
+              type="button"
+              disabled={catSaveAction.loading}
+              onClick={() => setCatModalOpen(false)}
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
+            >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              บันทึกหมวดหมู่
+            <button
+              type="submit"
+              disabled={catSaveAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {catSaveAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {catSaveAction.loading ? 'กำลังบันทึก...' : 'บันทึกหมวดหมู่'}
             </button>
           </div>
         </form>
@@ -413,11 +431,21 @@ export const CategoriesView: React.FC = () => {
           </label>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
-            <button type="button" onClick={() => setWhModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
+            <button
+              type="button"
+              disabled={whSaveAction.loading}
+              onClick={() => setWhModalOpen(false)}
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
+            >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              บันทึกจุดจัดเก็บ
+            <button
+              type="submit"
+              disabled={whSaveAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {whSaveAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {whSaveAction.loading ? 'กำลังบันทึก...' : 'บันทึกจุดจัดเก็บ'}
             </button>
           </div>
         </form>
@@ -426,13 +454,16 @@ export const CategoriesView: React.FC = () => {
       <DeleteDialog
         open={Boolean(deleteTarget)}
         payload={deleteTarget}
+        loading={deleteAction.loading}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={(payload) => {
-          if (payload.data?.kind === 'warehouse') {
-            deleteWarehouse(payload.id);
-          } else {
-            deleteCategory(payload.id);
-          }
+        onConfirm={async (payload) => {
+          await deleteAction.run(() => {
+            if (payload.data?.kind === 'warehouse') {
+              deleteWarehouse(payload.id);
+            } else {
+              deleteCategory(payload.id);
+            }
+          });
           setDeleteTarget(null);
         }}
       />

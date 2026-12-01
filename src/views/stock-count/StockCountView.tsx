@@ -1,11 +1,12 @@
 'use client';
 
-import { CheckCircle2, ClipboardCheck } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, Loader2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { useInventory } from '@/context/InventoryContext';
 import { formatNumber, formatThaiDate, getTodayDateString } from '@/lib/format';
+import { useActionLoading } from '@/lib/useActionLoading';
 
 export const StockCountView: React.FC = () => {
   const { activeInventory, products, warehouses, stockCounts, commitStockCount, showToast } =
@@ -15,6 +16,7 @@ export const StockCountView: React.FC = () => {
   const [countDate, setCountDate] = useState<string>(getTodayDateString());
   const [note, setNote] = useState<string>('');
   const [countedMap, setCountedMap] = useState<Record<string, string>>({});
+  const commitAction = useActionLoading();
 
   const targetProducts = useMemo(() => {
     return products.filter((p) => {
@@ -44,28 +46,30 @@ export const StockCountView: React.FC = () => {
   const changedCount = lines.filter((l) => l.variance !== 0).length;
   const totalVariance = lines.reduce((acc, l) => acc + l.variance, 0);
 
-  const handleCommit = () => {
+  const handleCommit = async () => {
     if (lines.length === 0) {
       showToast('ไม่มีรายการสินค้าให้ตรวจนับ');
       return;
     }
-    const res = commitStockCount({
-      warehouseId: selectedWarehouseId === 'all' ? undefined : selectedWarehouseId,
-      countDate,
-      note: note || undefined,
-      lines: lines.map(({ productId, sku, productName, systemQty, countedQty, variance }) => ({
-        productId,
-        sku,
-        productName,
-        systemQty,
-        countedQty,
-        variance,
-      })),
+    await commitAction.run(() => {
+      const res = commitStockCount({
+        warehouseId: selectedWarehouseId === 'all' ? undefined : selectedWarehouseId,
+        countDate,
+        note: note || undefined,
+        lines: lines.map(({ productId, sku, productName, systemQty, countedQty, variance }) => ({
+          productId,
+          sku,
+          productName,
+          systemQty,
+          countedQty,
+          variance,
+        })),
+      });
+      if (res.ok) {
+        setCountedMap({});
+        setNote('');
+      }
     });
-    if (res.ok) {
-      setCountedMap({});
-      setNote('');
-    }
   };
 
   return (
@@ -81,11 +85,18 @@ export const StockCountView: React.FC = () => {
         <RoleGuard action="stock_adjust">
           <button
             type="button"
-            onClick={handleCommit}
-            className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+            disabled={commitAction.loading}
+            onClick={() => void handleCommit()}
+            className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
           >
-            <CheckCircle2 size={14} />
-            ยืนยันปรับยอดสต็อก ({changedCount} รายการต่าง)
+            {commitAction.loading ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <CheckCircle2 size={14} />
+            )}
+            {commitAction.loading
+              ? 'กำลังบันทึกผลตรวจนับ...'
+              : `ยืนยันปรับยอดสต็อก (${changedCount} รายการต่าง)`}
           </button>
         </RoleGuard>
       </div>

@@ -3,6 +3,7 @@
 import {
   Building2,
   Download,
+  Loader2,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
@@ -19,6 +20,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { getTodayDateString } from '@/lib/format';
+import { useActionLoading } from '@/lib/useActionLoading';
 import {
   canPerformAction,
   countEnabledPermissions,
@@ -58,6 +60,9 @@ export const SettingsView: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<
     DeleteDialogPayload<{ kind: 'member' | 'inventory' | 'reset_demo' }> | null
   >(null);
+  const settingsSaveAction = useActionLoading();
+  const memberSaveAction = useActionLoading();
+  const deleteAction = useActionLoading();
   const [defaultMinStock, setDefaultMinStock] = useState(
     String(activeInventory?.defaultMinStock ?? 5)
   );
@@ -117,18 +122,20 @@ export const SettingsView: React.FC = () => {
     setMemberPerms((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleSubmitMember = (e: React.FormEvent) => {
+  const handleSubmitMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingMember) {
-      const res = updateMemberPermissions(editingMember.id, {
-        role: memberRole,
-        permissions: memberPerms,
+      await memberSaveAction.run(() => {
+        const res = updateMemberPermissions(editingMember.id, {
+          role: memberRole,
+          permissions: memberPerms,
+        });
+        if (!res.ok) {
+          showToast(res.error || 'อัปเดตสิทธิ์ไม่สำเร็จ');
+          return;
+        }
+        setMemberModalOpen(false);
       });
-      if (!res.ok) {
-        showToast(res.error || 'อัปเดตสิทธิ์ไม่สำเร็จ');
-        return;
-      }
-      setMemberModalOpen(false);
       return;
     }
 
@@ -143,27 +150,31 @@ export const SettingsView: React.FC = () => {
       showToast(parsed.firstError);
       return;
     }
-    const res = inviteMember(parsed.data);
-    if (!res.ok) {
-      setMemberErrors({ username: res.error || 'ไม่สามารถเชิญสมาชิกได้' });
-      showToast(res.error || 'ไม่สามารถเชิญสมาชิกได้');
-      return;
-    }
-    setMemberModalOpen(false);
+    await memberSaveAction.run(() => {
+      const res = inviteMember(parsed.data);
+      if (!res.ok) {
+        setMemberErrors({ username: res.error || 'ไม่สามารถเชิญสมาชิกได้' });
+        showToast(res.error || 'ไม่สามารถเชิญสมาชิกได้');
+        return;
+      }
+      setMemberModalOpen(false);
+    });
   };
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!invName.trim() || !invCode.trim()) {
       showToast('กรุณาระบุชื่อคลังและรหัสคลัง');
       return;
     }
-    updateActiveInventory({
-      name: invName.trim(),
-      code: invCode.trim().toUpperCase(),
-      description: invDesc.trim() || undefined,
-      defaultMinStock: Math.max(0, Number(defaultMinStock) || 0),
-      allowNegativeStock: allowNegative,
+    await settingsSaveAction.run(() => {
+      updateActiveInventory({
+        name: invName.trim(),
+        code: invCode.trim().toUpperCase(),
+        description: invDesc.trim() || undefined,
+        defaultMinStock: Math.max(0, Number(defaultMinStock) || 0),
+        allowNegativeStock: allowNegative,
+      });
     });
   };
 
@@ -427,8 +438,13 @@ export const SettingsView: React.FC = () => {
             ) : (
               <span />
             )}
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              บันทึกการตั้งค่าคลัง
+            <button
+              type="submit"
+              disabled={settingsSaveAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {settingsSaveAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {settingsSaveAction.loading ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าคลัง'}
             </button>
           </div>
         </form>
@@ -593,13 +609,23 @@ export const SettingsView: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
+              disabled={memberSaveAction.loading}
               onClick={() => setMemberModalOpen(false)}
-              className="ks-btn-secondary px-3.5 py-2 text-xs"
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
             >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              {editingMember ? 'บันทึกสิทธิ์สมาชิก' : 'ส่งคำเชิญและกำหนดสิทธิ์'}
+            <button
+              type="submit"
+              disabled={memberSaveAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {memberSaveAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {memberSaveAction.loading
+                ? 'กำลังบันทึก...'
+                : editingMember
+                ? 'บันทึกสิทธิ์สมาชิก'
+                : 'ส่งคำเชิญและกำหนดสิทธิ์'}
             </button>
           </div>
         </form>
@@ -608,16 +634,19 @@ export const SettingsView: React.FC = () => {
       <DeleteDialog
         open={Boolean(deleteTarget)}
         payload={deleteTarget}
+        loading={deleteAction.loading}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={(payload) => {
-          if (payload.data?.kind === 'member') {
-            removeMember(payload.id);
-          } else if (payload.data?.kind === 'inventory') {
-            const res = deleteInventory(payload.id);
-            if (!res.ok) showToast(res.error || 'ลบคลังไม่สำเร็จ');
-          } else if (payload.data?.kind === 'reset_demo') {
-            resetDemoData();
-          }
+        onConfirm={async (payload) => {
+          await deleteAction.run(() => {
+            if (payload.data?.kind === 'member') {
+              removeMember(payload.id);
+            } else if (payload.data?.kind === 'inventory') {
+              const res = deleteInventory(payload.id);
+              if (!res.ok) showToast(res.error || 'ลบคลังไม่สำเร็จ');
+            } else if (payload.data?.kind === 'reset_demo') {
+              resetDemoData();
+            }
+          });
           setDeleteTarget(null);
         }}
       />

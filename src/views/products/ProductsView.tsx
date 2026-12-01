@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Download,
+  Loader2,
   Pencil,
   Plus,
   Sparkles,
@@ -32,6 +33,7 @@ import {
   STOCK_HEALTH_META,
 } from '@/lib/format';
 import { canPerformAction } from '@/lib/permissions';
+import { useActionLoading } from '@/lib/useActionLoading';
 import { useHotkeyN } from '@/lib/useHotkeyN';
 import { useInventorySearch } from '@/lib/useInventorySearch';
 import { type FieldErrors, productFormSchema, validateWithSchema } from '@/schemas';
@@ -106,6 +108,9 @@ export const ProductsView: React.FC = () => {
 
   // Delete Confirmation Dialog
   const [deleteTarget, setDeleteTarget] = useState<DeleteDialogPayload | null>(null);
+  const saveAction = useActionLoading();
+  const quickAction = useActionLoading();
+  const deleteAction = useActionLoading();
 
   const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT') => {
     setQuickQty('');
@@ -159,7 +164,7 @@ export const ProductsView: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = validateWithSchema(productFormSchema, {
       sku,
@@ -183,19 +188,21 @@ export const ProductsView: React.FC = () => {
       return;
     }
 
-    const saved = saveProduct({
-      id: editing?.id,
-      ...res.data,
+    await saveAction.run(() => {
+      const saved = saveProduct({
+        id: editing?.id,
+        ...res.data,
+      });
+      if (!saved.ok) {
+        setFieldErrors({ sku: saved.error || 'บันทึกไม่สำเร็จ' });
+        showToast(saved.error || 'บันทึกไม่สำเร็จ');
+        return;
+      }
+      setModalOpen(false);
     });
-    if (!saved.ok) {
-      setFieldErrors({ sku: saved.error || 'บันทึกไม่สำเร็จ' });
-      showToast(saved.error || 'บันทึกไม่สำเร็จ');
-      return;
-    }
-    setModalOpen(false);
   };
 
-  const handleQuickAdjust = (e: React.FormEvent) => {
+  const handleQuickAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickAdjust) return;
     const qty = Number(quickQty);
@@ -203,20 +210,22 @@ export const ProductsView: React.FC = () => {
       showToast('กรุณาระบุจำนวนเต็มที่มากกว่า 0');
       return;
     }
-    const res = recordStockMovement({
-      productId: quickAdjust.product.id,
-      type: quickAdjust.type,
-      quantity: qty,
-      note: quickNote || undefined,
-      movementDate: getTodayDateString(),
+    await quickAction.run(() => {
+      const res = recordStockMovement({
+        productId: quickAdjust.product.id,
+        type: quickAdjust.type,
+        quantity: qty,
+        note: quickNote || undefined,
+        movementDate: getTodayDateString(),
+      });
+      if (!res.ok) {
+        showToast(res.error || 'ไม่สามารถบันทึกรายการได้');
+        return;
+      }
+      setQuickAdjust(null);
+      setQuickQty('');
+      setQuickNote('');
     });
-    if (!res.ok) {
-      showToast(res.error || 'ไม่สามารถบันทึกรายการได้');
-      return;
-    }
-    setQuickAdjust(null);
-    setQuickQty('');
-    setQuickNote('');
   };
 
   const handleExportCsv = () => {
@@ -811,13 +820,23 @@ export const ProductsView: React.FC = () => {
           <div className="flex justify-end gap-2 pt-3 border-t border-(--border-hairline)">
             <button
               type="button"
+              disabled={saveAction.loading}
               onClick={() => setModalOpen(false)}
-              className="ks-btn-secondary px-3.5 py-2 text-xs"
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
             >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              {editing ? 'บันทึกการแก้ไข' : 'เพิ่มสินค้าเข้าคลัง'}
+            <button
+              type="submit"
+              disabled={saveAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {saveAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {saveAction.loading
+                ? 'กำลังบันทึก...'
+                : editing
+                ? 'บันทึกการแก้ไข'
+                : 'เพิ่มสินค้าเข้าคลัง'}
             </button>
           </div>
         </form>
@@ -868,13 +887,19 @@ export const ProductsView: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
+              disabled={quickAction.loading}
               onClick={() => setQuickAdjust(null)}
-              className="ks-btn-secondary px-3.5 py-2 text-xs"
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
             >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              ยืนยันบันทึก
+            <button
+              type="submit"
+              disabled={quickAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {quickAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {quickAction.loading ? 'กำลังบันทึก...' : 'ยืนยันบันทึก'}
             </button>
           </div>
         </form>
@@ -883,9 +908,12 @@ export const ProductsView: React.FC = () => {
       <DeleteDialog
         open={Boolean(deleteTarget)}
         payload={deleteTarget}
+        loading={deleteAction.loading}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={(payload) => {
-          deleteProduct(payload.id);
+        onConfirm={async (payload) => {
+          await deleteAction.run(() => {
+            deleteProduct(payload.id);
+          });
           setDeleteTarget(null);
         }}
       />

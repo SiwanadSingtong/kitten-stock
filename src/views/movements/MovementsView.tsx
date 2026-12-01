@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, Plus } from 'lucide-react';
+import { Download, Loader2, Plus } from 'lucide-react';
 import React, { useCallback, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
@@ -18,6 +18,7 @@ import {
   MOVEMENT_TYPE_META,
 } from '@/lib/format';
 import { canPerformAction } from '@/lib/permissions';
+import { useActionLoading } from '@/lib/useActionLoading';
 import { useHotkeyN } from '@/lib/useHotkeyN';
 import { useInventorySearch } from '@/lib/useInventorySearch';
 import { type FieldErrors, movementFormSchema, validateWithSchema } from '@/schemas';
@@ -46,6 +47,7 @@ export const MovementsView: React.FC = () => {
   const [filterType, setFilterType] = useState('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const saveAction = useActionLoading();
 
   const { items: rawItems, isLoading } = useInventorySearch<StockMovement>({
     scope: 'movements',
@@ -98,7 +100,7 @@ export const MovementsView: React.FC = () => {
 
   useHotkeyN(!modalOpen && canAnyMovement, openCreateModal);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = validateWithSchema(movementFormSchema, {
       productId,
@@ -117,12 +119,14 @@ export const MovementsView: React.FC = () => {
       return;
     }
 
-    const result = recordStockMovement(res.data);
-    if (!result.ok) {
-      showToast(result.error || 'บันทึกรายการไม่สำเร็จ');
-      return;
-    }
-    setModalOpen(false);
+    await saveAction.run(() => {
+      const result = recordStockMovement(res.data);
+      if (!result.ok) {
+        showToast(result.error || 'บันทึกรายการไม่สำเร็จ');
+        return;
+      }
+      setModalOpen(false);
+    });
   };
 
   const handleExportCsv = () => {
@@ -504,13 +508,19 @@ export const MovementsView: React.FC = () => {
           <div className="flex justify-end gap-2 pt-3 border-t border-(--border-hairline)">
             <button
               type="button"
+              disabled={saveAction.loading}
               onClick={() => setModalOpen(false)}
-              className="ks-btn-secondary px-3.5 py-2 text-xs"
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
             >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              ยืนยันบันทึกความเคลื่อนไหว
+            <button
+              type="submit"
+              disabled={saveAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {saveAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {saveAction.loading ? 'กำลังบันทึก...' : 'ยืนยันบันทึกความเคลื่อนไหว'}
             </button>
           </div>
         </form>

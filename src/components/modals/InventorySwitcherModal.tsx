@@ -3,6 +3,7 @@
 import {
   Building2,
   Check,
+  Loader2,
   Package,
   Plus,
   Share2,
@@ -14,6 +15,7 @@ import { Modal } from '@/components/ui/Modal';
 import { useInventory } from '@/context/InventoryContext';
 import { normalizeUsername } from '@/lib/supabase';
 import { countEnabledPermissions, ROLE_META } from '@/lib/permissions';
+import { useActionLoading } from '@/lib/useActionLoading';
 import { type FieldErrors, inventoryWorkspaceSchema, validateWithSchema } from '@/schemas';
 
 export const InventorySwitcherModal: React.FC = () => {
@@ -53,7 +55,9 @@ export const InventorySwitcherModal: React.FC = () => {
     return { ownedList: owned, sharedList: shared };
   }, [inventories, currentUserId, currentUsername]);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const createAction = useActionLoading();
+
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = validateWithSchema(inventoryWorkspaceSchema, {
       name,
@@ -67,17 +71,19 @@ export const InventorySwitcherModal: React.FC = () => {
       setFieldErrors(res.fieldErrors);
       return;
     }
-    const created = createInventory(res.data);
-    if (created.ok) {
-      setCreating(false);
-      setName('');
-      setCode('');
-      setDescription('');
-      setDefaultMinStock('5');
-      setAllowNegativeStock(false);
-      setFieldErrors({});
-      setInventorySwitcherOpen(false);
-    }
+    await createAction.run(() => {
+      const created = createInventory(res.data);
+      if (created.ok) {
+        setCreating(false);
+        setName('');
+        setCode('');
+        setDescription('');
+        setDefaultMinStock('5');
+        setAllowNegativeStock(false);
+        setFieldErrors({});
+        setInventorySwitcherOpen(false);
+      }
+    });
   };
 
   const renderInventoryCard = (inv: (typeof inventories)[number], isShared: boolean) => {
@@ -237,16 +243,22 @@ export const InventorySwitcherModal: React.FC = () => {
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
+              disabled={createAction.loading}
               onClick={() => {
                 setCreating(false);
                 setFieldErrors({});
               }}
-              className="ks-btn-secondary px-3.5 py-2 text-xs"
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
             >
               ย้อนกลับ
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              สร้างคลังและสลับใช้งานทันที
+            <button
+              type="submit"
+              disabled={createAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {createAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {createAction.loading ? 'กำลังสร้างคลัง...' : 'สร้างคลังและสลับใช้งานทันที'}
             </button>
           </div>
         </form>

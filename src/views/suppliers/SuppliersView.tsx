@@ -1,6 +1,6 @@
 'use client';
 
-import { Copy, Pencil, Phone, Plus, Trash2, Truck } from 'lucide-react';
+import { Copy, Loader2, Pencil, Phone, Plus, Trash2, Truck } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
@@ -10,6 +10,7 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { formatNumber, getProductStockHealth } from '@/lib/format';
+import { useActionLoading } from '@/lib/useActionLoading';
 import { useInventorySearch } from '@/lib/useInventorySearch';
 import { type FieldErrors, supplierFormSchema, validateWithSchema } from '@/schemas';
 import type { SupplierItem } from '@/types/inventory';
@@ -33,6 +34,8 @@ export const SuppliersView: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [deleteTarget, setDeleteTarget] = useState<DeleteDialogPayload | null>(null);
+  const saveAction = useActionLoading();
+  const deleteAction = useActionLoading();
 
   const reorderBySupplier = useMemo(() => {
     const map = new Map<string, typeof products>();
@@ -60,7 +63,7 @@ export const SuppliersView: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = validateWithSchema(supplierFormSchema, {
       name,
@@ -75,8 +78,10 @@ export const SuppliersView: React.FC = () => {
       setFieldErrors(res.fieldErrors);
       return;
     }
-    saveSupplier({ id: editing?.id, ...res.data });
-    setModalOpen(false);
+    await saveAction.run(() => {
+      saveSupplier({ id: editing?.id, ...res.data });
+      setModalOpen(false);
+    });
   };
 
   const copyReorderText = (supName: string, list: typeof products) => {
@@ -343,11 +348,21 @@ export const SuppliersView: React.FC = () => {
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-(--border-hairline)">
-            <button type="button" onClick={() => setModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
+            <button
+              type="button"
+              disabled={saveAction.loading}
+              onClick={() => setModalOpen(false)}
+              className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
+            >
               ยกเลิก
             </button>
-            <button type="submit" className="ks-btn-primary px-4 py-2 text-xs">
-              บันทึกข้อมูลคู่ค้า
+            <button
+              type="submit"
+              disabled={saveAction.loading}
+              className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {saveAction.loading && <Loader2 size={13} className="animate-spin" />}
+              {saveAction.loading ? 'กำลังบันทึก...' : 'บันทึกข้อมูลคู่ค้า'}
             </button>
           </div>
         </form>
@@ -356,9 +371,12 @@ export const SuppliersView: React.FC = () => {
       <DeleteDialog
         open={Boolean(deleteTarget)}
         payload={deleteTarget}
+        loading={deleteAction.loading}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={(payload) => {
-          deleteSupplier(payload.id);
+        onConfirm={async (payload) => {
+          await deleteAction.run(() => {
+            deleteSupplier(payload.id);
+          });
           setDeleteTarget(null);
         }}
       />
