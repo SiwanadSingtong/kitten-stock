@@ -97,7 +97,7 @@ export const SuppliersView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">ซัพพลายเออร์ &amp; สั่งเติมของ</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          <p className="text-xs text-(--text-secondary) mt-0.5">
             คู่ค้าของคลัง {activeInventory?.name} พร้อมสรุปรายการสินค้าที่ถึงจุดสั่งซื้อ
           </p>
         </div>
@@ -122,7 +122,7 @@ export const SuppliersView: React.FC = () => {
       />
 
       {suppliers.length === 0 ? (
-        <div className="ks-card p-10 text-center text-xs text-[var(--text-muted)]">
+        <div className="ks-card p-10 text-center text-xs text-(--text-muted)">
           ยังไม่มีข้อมูลซัพพลายเออร์ในคลังนี้
         </div>
       ) : (
@@ -135,10 +135,10 @@ export const SuppliersView: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="font-semibold text-sm flex items-center gap-2">
-                        <Truck size={15} className="text-[var(--text-muted)]" />
+                        <Truck size={15} className="text-(--text-muted)" />
                         {sup.name}
                       </div>
-                      <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                      <div className="text-xs text-(--text-secondary) mt-0.5">
                         {sup.contactName || 'ไม่ระบุผู้ติดต่อ'}
                         {sup.leadTimeDays !== undefined ? ` · ส่งภายใน ${sup.leadTimeDays} วัน` : ''}
                       </div>
@@ -150,7 +150,7 @@ export const SuppliersView: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-3 flex-wrap text-xs text-[var(--text-secondary)] font-mono-num">
+                  <div className="flex items-center gap-3 flex-wrap text-xs text-(--text-secondary) font-mono-num">
                     {sup.phone && (
                       <span className="inline-flex items-center gap-1">
                         <Phone size={12} />
@@ -162,13 +162,13 @@ export const SuppliersView: React.FC = () => {
                   </div>
 
                   {sup.notes && (
-                    <p className="text-xs text-[var(--text-muted)]">{sup.notes}</p>
+                    <p className="text-xs text-(--text-muted)">{sup.notes}</p>
                   )}
 
                   {needReorder.length > 0 && (
-                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 space-y-1.5">
+                    <div className="rounded-lg border border-(--border-hairline) bg-(--bg-subtle) p-2.5 space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                        <span className="text-[11px] font-semibold text-(--text-secondary)">
                           รายการที่ใกล้หมด / หมดสต็อก
                         </span>
                         <button
@@ -183,7 +183,7 @@ export const SuppliersView: React.FC = () => {
                       {needReorder.map((p) => (
                         <div key={p.id} className="flex items-center justify-between text-xs">
                           <span className="truncate">{p.name}</span>
-                          <span className="font-mono-num text-[var(--pastel-rose-text)] shrink-0 ml-2">
+                          <span className="font-mono-num text-(--pastel-rose-text) shrink-0 ml-2">
                             เหลือ {formatNumber(p.stockQty)} / ขั้นต่ำ {formatNumber(p.minStock)}
                           </span>
                         </div>
@@ -193,7 +193,7 @@ export const SuppliersView: React.FC = () => {
                 </div>
 
                 <RoleGuard action="manage_suppliers">
-                  <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
+                  <div className="flex justify-end gap-1 pt-2 border-t border-(--border-hairline)">
                     <Tooltip content="แก้ไขซัพพลายเออร์">
                       <button
                         type="button"
@@ -215,7 +215,7 @@ export const SuppliersView: React.FC = () => {
                             warning: 'สินค้าที่ผูกกับซัพพลายเออร์นี้จะถูกเปลี่ยนเป็นไม่ระบุซัพพลายเออร์',
                           })
                         }
-                        className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                        className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
                         aria-label="ลบซัพพลายเออร์"
                       >
                         <Trash2 size={14} />
@@ -237,11 +237,11 @@ export const SuppliersView: React.FC = () => {
       >
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               ข้อมูลคู่ค้า
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 ชื่อร้านค้าส่ง / บริษัท *
               </label>
               <input
@@ -256,7 +256,7 @@ export const SuppliersView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ชื่อผู้ติดต่อ
                 </label>
                 <input
@@ -268,7 +268,7 @@ export const SuppliersView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   เบอร์โทรศัพท์
                 </label>
                 <input
@@ -282,13 +282,13 @@ export const SuppliersView: React.FC = () => {
             </div>
           </div>
 
-          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="space-y-3 pt-4 border-t border-(--border-hairline)">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               ช่องทางติดต่อและระยะเวลาจัดส่ง
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   Line ID
                 </label>
                 <input
@@ -300,7 +300,7 @@ export const SuppliersView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   อีเมล
                 </label>
                 <input
@@ -313,7 +313,7 @@ export const SuppliersView: React.FC = () => {
                 <FieldError message={fieldErrors.email} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   Lead Time (วัน)
                 </label>
                 <input
@@ -328,8 +328,8 @@ export const SuppliersView: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-4 border-t border-[var(--border-hairline)]">
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+          <div className="pt-4 border-t border-(--border-hairline)">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               หมายเหตุ / เงื่อนไขสั่งซื้อ
             </label>
             <textarea
@@ -341,7 +341,7 @@ export const SuppliersView: React.FC = () => {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-(--border-hairline)">
             <button type="button" onClick={() => setModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
               ยกเลิก
             </button>

@@ -17,6 +17,7 @@ interface ModalProps {
   subtitle?: string;
   children: React.ReactNode;
   maxWidthClass?: string;
+  autoFocus?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -26,6 +27,7 @@ export const Modal: React.FC<ModalProps> = ({
   subtitle,
   children,
   maxWidthClass = 'sm:max-w-lg',
+  autoFocus = true,
 }) => {
   return (
     <Dialog
@@ -34,7 +36,15 @@ export const Modal: React.FC<ModalProps> = ({
         if (!nextOpen) onClose();
       }}
     >
-      <DialogContent className={cn('p-0 gap-0 overflow-hidden', maxWidthClass)}>
+      <DialogContent
+        className={cn('p-0 gap-0 overflow-hidden', maxWidthClass)}
+        onOpenAutoFocus={(e) => {
+          if (!autoFocus) {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement | null)?.focus();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {subtitle && <DialogDescription>{subtitle}</DialogDescription>}

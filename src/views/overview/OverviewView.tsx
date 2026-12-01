@@ -143,7 +143,7 @@ export const OverviewView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono-num text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="font-mono-num text-[11px] uppercase tracking-wider text-(--text-muted)">
               {activeInventory?.code || 'INV'}
             </span>
             {roleMeta && <span className={`ks-badge ${roleMeta.badgeClass}`}>{roleMeta.label}</span>}
@@ -151,7 +151,7 @@ export const OverviewView: React.FC = () => {
           <h1 className="mt-1 text-2xl sm:text-3xl font-semibold tracking-tight">
             {activeInventory?.name || 'ภาพรวมคลังสินค้า'}
           </h1>
-          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+          <p className="mt-0.5 text-xs text-(--text-secondary)">
             {activeInventory?.description || 'สรุปสถานะสต็อก สินค้าใกล้หมด และความเคลื่อนไหวล่าสุด'}
           </p>
         </div>
@@ -194,16 +194,16 @@ export const OverviewView: React.FC = () => {
           transition={{ duration: 0.28, delay: 0 }}
           className="ks-card ks-card-interactive p-4"
         >
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center justify-between text-xs text-(--text-secondary)">
             <span>{canViewCost ? 'มูลค่าสต็อกรวม (ราคาทุน)' : 'มูลค่าสต็อกรวม (ราคาขาย)'}</span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-sage-bg)] text-[var(--pastel-sage-text)]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-(--pastel-sage-bg) text-(--pastel-sage-text)">
               <TrendingUp size={14} />
             </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono-num tracking-tight">
             {formatCurrency(canViewCost ? stats.totalCostValue : stats.totalRetailValue)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[var(--text-muted)] font-mono-num">
+          <div className="mt-1.5 text-[11px] text-(--text-muted) font-mono-num">
             {canViewCost
               ? `มูลค่าขายคาดการณ์ ${formatCurrency(stats.totalRetailValue)}`
               : 'ซ่อนข้อมูลราคาทุนตามสิทธิ์ของคุณ'}
@@ -216,16 +216,16 @@ export const OverviewView: React.FC = () => {
           transition={{ duration: 0.28, delay: 0.05 }}
           className="ks-card ks-card-interactive p-4"
         >
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center justify-between text-xs text-(--text-secondary)">
             <span>จำนวนสินค้าทั้งหมด</span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-slate-bg)] text-[var(--pastel-slate-text)]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-(--pastel-slate-bg) text-(--pastel-slate-text)">
               <Package size={14} />
             </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono-num tracking-tight">
-            {formatNumber(stats.activeSkuCount)} <span className="text-sm font-normal text-[var(--text-muted)]">SKU</span>
+            {formatNumber(stats.activeSkuCount)} <span className="text-sm font-normal text-(--text-muted)">SKU</span>
           </div>
-          <div className="mt-1.5 text-[11px] text-[var(--text-muted)] font-mono-num">
+          <div className="mt-1.5 text-[11px] text-(--text-muted) font-mono-num">
             คงเหลือรวม {formatNumber(stats.totalUnits)} หน่วย
           </div>
         </motion.div>
@@ -236,9 +236,9 @@ export const OverviewView: React.FC = () => {
           transition={{ duration: 0.28, delay: 0.1 }}
           className="ks-card ks-card-interactive p-4"
         >
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center justify-between text-xs text-(--text-secondary)">
             <span>แจ้งเตือนสต็อกต่ำ / หมด</span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-ochre-bg)] text-[var(--pastel-ochre-text)]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-(--pastel-ochre-bg) text-(--pastel-ochre-text)">
               <AlertTriangle size={14} />
             </span>
           </div>
@@ -257,16 +257,16 @@ export const OverviewView: React.FC = () => {
           transition={{ duration: 0.28, delay: 0.15 }}
           className="ks-card ks-card-interactive p-4"
         >
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center justify-between text-xs text-(--text-secondary)">
             <span>รายการเคลื่อนไหวทั้งหมด</span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--pastel-neutral-bg)] text-[var(--pastel-neutral-text)]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-(--pastel-neutral-bg) text-(--pastel-neutral-text)">
               <ArrowLeftRight size={14} />
             </span>
           </div>
           <div className="mt-2 text-2xl font-semibold font-mono-num tracking-tight">
             {formatNumber(movements.length)}
           </div>
-          <div className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+          <div className="mt-1.5 text-[11px] text-(--text-muted)">
             {canViewCost
               ? `กำไรขั้นต้นคาดการณ์ ${formatCurrency(stats.estimatedProfit)}`
               : `สมาชิกในคลัง ${activeMembers.length} คน`}
@@ -281,21 +281,21 @@ export const OverviewView: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-semibold">รายการสินค้าใกล้หมด &amp; สินค้าหมด</h2>
-              <p className="text-xs text-[var(--text-muted)]">
+              <p className="text-xs text-(--text-muted)">
                 รายการที่ยอดคงเหลือต่ำกว่าหรือเท่ากับจุดสั่งซื้อขั้นต่ำ (Reorder Point)
               </p>
             </div>
-            <Link href="/suppliers" className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+            <Link href="/suppliers" className="text-xs font-medium text-(--text-secondary) hover:text-(--text-primary)">
               ดูใบสั่งเติมของ →
             </Link>
           </div>
 
           {urgentProducts.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[var(--border-hairline)] p-8 text-center text-xs text-[var(--text-muted)]">
+            <div className="rounded-lg border border-dashed border-(--border-hairline) p-8 text-center text-xs text-(--text-muted)">
               สต็อกสินค้าทุกรายการอยู่ในเกณฑ์ปกติ ไม่มีรายการใกล้หมด
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border-hairline)]">
+            <div className="divide-y divide-(--border-hairline)">
               {urgentProducts.map((item) => {
                 const health = STOCK_HEALTH_META[getProductStockHealth(item)];
                 return (
@@ -308,7 +308,7 @@ export const OverviewView: React.FC = () => {
                         <span className="text-sm font-medium truncate">{item.name}</span>
                         <span className={`ks-badge ${health.badgeClass}`}>{health.label}</span>
                       </div>
-                      <div className="mt-0.5 text-[11.5px] font-mono-num text-[var(--text-muted)]">
+                      <div className="mt-0.5 text-[11.5px] font-mono-num text-(--text-muted)">
                         {item.sku} · คงเหลือ {formatNumber(item.stockQty)} / ขั้นต่ำ{' '}
                         {formatNumber(item.minStock)} {item.unit}
                       </div>
@@ -339,7 +339,7 @@ export const OverviewView: React.FC = () => {
           <div className="ks-card p-5 space-y-3.5">
             <h2 className="text-sm font-semibold">สัดส่วนมูลค่าตามหมวดหมู่</h2>
             {categoryBreakdown.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">ยังไม่มีข้อมูลสินค้าในหมวดหมู่</p>
+              <p className="text-xs text-(--text-muted)">ยังไม่มีข้อมูลสินค้าในหมวดหมู่</p>
             ) : (
               <div className="space-y-3">
                 {categoryBreakdown.map((cat) => {
@@ -348,11 +348,11 @@ export const OverviewView: React.FC = () => {
                     <div key={cat.id} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium truncate">{cat.name}</span>
-                        <span className="font-mono-num text-[var(--text-secondary)]">
+                        <span className="font-mono-num text-(--text-secondary)">
                           {formatCurrency(cat.value)} ({cat.pct}%)
                         </span>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-[var(--bg-active)] overflow-hidden">
+                      <div className="h-2 w-full rounded-full bg-(--bg-active) overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${Math.max(cat.pct, 3)}%` }}
@@ -371,14 +371,14 @@ export const OverviewView: React.FC = () => {
           <div className="ks-card p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">ความเคลื่อนไหวล่าสุด</h2>
-              <Link href="/movements" className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              <Link href="/movements" className="text-xs text-(--text-secondary) hover:text-(--text-primary)">
                 ดูทั้งหมด →
               </Link>
             </div>
             {recentMovements.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">ยังไม่มีประวัติความเคลื่อนไหว</p>
+              <p className="text-xs text-(--text-muted)">ยังไม่มีประวัติความเคลื่อนไหว</p>
             ) : (
-              <div className="divide-y divide-[var(--border-hairline)]">
+              <div className="divide-y divide-(--border-hairline)">
                 {recentMovements.map((mov) => {
                   const prod = productMap.get(mov.productId);
                   const meta = MOVEMENT_TYPE_META[mov.type];
@@ -388,7 +388,7 @@ export const OverviewView: React.FC = () => {
                         <div className="text-xs font-medium truncate">
                           {prod?.name || 'สินค้าที่ถูกลบ'}
                         </div>
-                        <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
+                        <div className="text-[11px] text-(--text-muted) font-mono-num">
                           {formatThaiDate(mov.movementDate)} · @{mov.createdBy}
                         </div>
                       </div>
@@ -421,7 +421,7 @@ export const OverviewView: React.FC = () => {
         <form onSubmit={handleQuickStockIn} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 จำนวนรับเข้า ({quickInProduct?.unit}) *
               </label>
               <input
@@ -433,7 +433,7 @@ export const OverviewView: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 เลขที่อ้างอิง / PO
               </label>
               <input
@@ -445,7 +445,7 @@ export const OverviewView: React.FC = () => {
               />
             </div>
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
               onClick={() => setQuickInProduct(null)}

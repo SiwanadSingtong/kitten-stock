@@ -151,7 +151,7 @@ export const MovementsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">รับเข้า - เบิกออก - ปรับยอด</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          <p className="text-xs text-(--text-secondary) mt-0.5">
             สมุดบัญชีความเคลื่อนไหวสต็อกคลัง {activeInventory?.name} ({items.length} รายการ)
           </p>
         </div>
@@ -209,8 +209,8 @@ export const MovementsView: React.FC = () => {
                 onClick={() => setFilterType(t.id)}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-[var(--text-primary)] text-[var(--text-inverse)]'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    ? 'bg-(--text-primary) text-(--text-inverse)'
+                    : 'bg-(--bg-subtle) text-(--text-secondary) hover:bg-(--bg-hover)'
                 }`}
               >
                 {t.label}
@@ -221,7 +221,7 @@ export const MovementsView: React.FC = () => {
       </div>
 
       {items.length === 0 ? (
-        <div className="ks-card p-10 text-center text-xs text-[var(--text-muted)]">
+        <div className="ks-card p-10 text-center text-xs text-(--text-muted)">
           ไม่พบประวัติความเคลื่อนไหวตามเงื่อนไขที่เลือก
         </div>
       ) : (
@@ -241,7 +241,7 @@ export const MovementsView: React.FC = () => {
               const meta = MOVEMENT_TYPE_META[mov.type];
               const destWh = mov.toWarehouseId ? whMap.get(mov.toWarehouseId)?.name : undefined;
               return (
-                <tr key={mov.id} className="hover:bg-[var(--bg-subtle)] transition-colors">
+                <tr key={mov.id} className="hover:bg-(--bg-subtle) transition-colors">
                   <td className="px-4 py-3 font-mono-num text-xs whitespace-nowrap">
                     {formatThaiDate(mov.movementDate)}
                   </td>
@@ -250,7 +250,7 @@ export const MovementsView: React.FC = () => {
                   </td>
                   <td className="px-3 py-3">
                     <div className="font-medium text-sm">{prod?.name || 'สินค้าที่ถูกลบ'}</div>
-                    <div className="text-[11px] text-[var(--text-muted)] font-mono-num">
+                    <div className="text-[11px] text-(--text-muted) font-mono-num">
                       {prod?.sku || '-'}
                       {destWh ? ` · โอนไป ${destWh}` : ''}
                     </div>
@@ -259,26 +259,26 @@ export const MovementsView: React.FC = () => {
                     <span
                       className={
                         mov.quantityChange > 0
-                          ? 'text-[var(--pastel-sage-text)]'
+                          ? 'text-(--pastel-sage-text)'
                           : mov.quantityChange < 0
-                          ? 'text-[var(--pastel-rose-text)]'
-                          : 'text-[var(--text-secondary)]'
+                          ? 'text-(--pastel-rose-text)'
+                          : 'text-(--text-secondary)'
                       }
                     >
                       {mov.quantityChange > 0 ? `+${mov.quantityChange}` : mov.quantityChange}
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono-num text-xs text-[var(--text-secondary)]">
+                  <td className="px-3 py-3 text-right font-mono-num text-xs text-(--text-secondary)">
                     {formatNumber(mov.beforeQty)} →{' '}
-                    <span className="font-semibold text-[var(--text-primary)]">
+                    <span className="font-semibold text-(--text-primary)">
                       {formatNumber(mov.afterQty)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-xs">
-                    <div className="font-mono-num text-[var(--text-primary)]">
+                    <div className="font-mono-num text-(--text-primary)">
                       {mov.referenceNo || '-'}
                     </div>
-                    <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[200px]">
+                    <div className="text-[11px] text-(--text-muted) truncate max-w-50">
                       @{mov.createdBy}
                       {mov.note ? ` · ${mov.note}` : ''}
                     </div>
@@ -296,12 +296,12 @@ export const MovementsView: React.FC = () => {
                 <div key={mov.id} className="ks-card p-3.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className={`ks-badge ${meta.badgeClass}`}>{meta.label}</span>
-                    <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                    <span className="font-mono-num text-[11px] text-(--text-muted)">
                       {formatThaiDate(mov.movementDate)}
                     </span>
                   </div>
                   <div className="text-sm font-medium">{prod?.name || 'สินค้าที่ถูกลบ'}</div>
-                  <div className="flex items-center justify-between text-xs font-mono-num pt-1 border-t border-[var(--border-hairline)]">
+                  <div className="flex items-center justify-between text-xs font-mono-num pt-1 border-t border-(--border-hairline)">
                     <span>
                       {formatNumber(mov.beforeQty)} → {formatNumber(mov.afterQty)}
                     </span>
@@ -327,11 +327,11 @@ export const MovementsView: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Section 1: Type & Product */}
           <div className="space-y-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               ประเภทและสินค้า
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 ประเภทรายการ *
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -351,8 +351,8 @@ export const MovementsView: React.FC = () => {
                       onClick={() => setType(opt.id)}
                       className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
                         type === opt.id
-                          ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--text-inverse)]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                          ? 'border-(--text-primary) bg-(--text-primary) text-(--text-inverse)'
+                          : 'border-(--border-hairline) bg-(--bg-subtle) text-(--text-secondary)'
                       }`}
                     >
                       {opt.label}
@@ -362,7 +362,7 @@ export const MovementsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 เลือกสินค้า *
               </label>
               <select
@@ -382,13 +382,13 @@ export const MovementsView: React.FC = () => {
           </div>
 
           {/* Section 2: Quantity & Date */}
-          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="space-y-3 pt-4 border-t border-(--border-hairline)">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               จำนวนและวันที่
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   จำนวน *
                 </label>
                 <input
@@ -403,7 +403,7 @@ export const MovementsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   วันที่ทำรายการ *
                 </label>
                 <DatePicker value={movementDate} onChange={setMovementDate} />
@@ -413,7 +413,7 @@ export const MovementsView: React.FC = () => {
 
             {type === 'ADJUST' && (
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ทิศทางการปรับยอด
                 </label>
                 <select
@@ -429,7 +429,7 @@ export const MovementsView: React.FC = () => {
 
             {type === 'TRANSFER' && (
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ย้ายไปยังจุดจัดเก็บ
                 </label>
                 <QuickAddSelect
@@ -452,13 +452,13 @@ export const MovementsView: React.FC = () => {
           </div>
 
           {/* Section 3: Reference & Note */}
-          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="space-y-3 pt-4 border-t border-(--border-hairline)">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               ข้อมูลอ้างอิงและหมายเหตุ
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   เลขที่อ้างอิง (PO / POS / ออเดอร์)
                 </label>
                 <input
@@ -471,7 +471,7 @@ export const MovementsView: React.FC = () => {
               </div>
               {type === 'IN' && (
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                  <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                     ต้นทุนต่อหน่วยใหม่ (ถ้าเปลี่ยน)
                   </label>
                   <input
@@ -488,7 +488,7 @@ export const MovementsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 หมายเหตุ / เหตุผล
               </label>
               <input
@@ -501,7 +501,7 @@ export const MovementsView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-(--border-hairline)">
             <button
               type="button"
               onClick={() => setModalOpen(false)}

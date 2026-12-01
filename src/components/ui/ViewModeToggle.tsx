@@ -9,7 +9,7 @@ interface ViewModeToggleProps {
 
 export const ViewModeToggle: React.FC<ViewModeToggleProps> = ({ mode, onChange }) => {
   return (
-    <div className="inline-flex items-center rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5">
+    <div className="inline-flex items-center rounded-[6px] border border-(--border-hairline) bg-(--bg-subtle) p-0.5">
       <button
         type="button"
         onClick={() => onChange('table')}
@@ -17,8 +17,8 @@ export const ViewModeToggle: React.FC<ViewModeToggleProps> = ({ mode, onChange }
         aria-label="มุมมองตาราง"
         className={`flex h-7 w-7 items-center justify-center rounded-[4px] transition-colors ${
           mode === 'table'
-            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            ? 'bg-(--bg-surface) text-(--text-primary) shadow-xs'
+            : 'text-(--text-muted) hover:text-(--text-primary)'
         }`}
       >
         <List size={15} />
@@ -30,8 +30,8 @@ export const ViewModeToggle: React.FC<ViewModeToggleProps> = ({ mode, onChange }
         aria-label="มุมมองการ์ด"
         className={`flex h-7 w-7 items-center justify-center rounded-[4px] transition-colors ${
           mode === 'grid'
-            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            ? 'bg-(--bg-surface) text-(--text-primary) shadow-xs'
+            : 'text-(--text-muted) hover:text-(--text-primary)'
         }`}
       >
         <LayoutGrid size={15} />

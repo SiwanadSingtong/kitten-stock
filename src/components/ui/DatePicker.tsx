@@ -65,12 +65,12 @@ export const DatePicker: React.FC<DatePickerProps> = ({
   return (
     <div ref={containerRef} className={`relative ${className}`}>
       <div
-        className={`flex items-center justify-between gap-2 rounded-[6px] border bg-[var(--bg-subtle)] px-3 py-2 text-xs sm:text-sm transition-colors ${
+        className={`flex items-center justify-between gap-2 rounded-[6px] border bg-(--bg-subtle) px-3 py-2 text-xs sm:text-sm transition-colors ${
           open
-            ? 'border-[var(--text-primary)] bg-[var(--bg-surface)]'
+            ? 'border-(--text-primary) bg-(--bg-surface)'
             : hasError
-            ? 'border-[var(--pastel-rose-text)]'
-            : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+            ? 'border-(--pastel-rose-text)'
+            : 'border-(--border-hairline) hover:border-(--border-strong)'
         }`}
       >
         <button
@@ -80,10 +80,10 @@ export const DatePicker: React.FC<DatePickerProps> = ({
           aria-expanded={open}
           className="flex flex-1 items-center gap-2 text-left min-w-0"
         >
-          <Calendar size={14} className="shrink-0 text-[var(--text-muted)]" />
+          <Calendar size={14} className="shrink-0 text-(--text-muted)" />
           <span
             className={`truncate font-mono-num ${
-              value ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+              value ? 'text-(--text-primary)' : 'text-(--text-muted)'
             }`}
           >
             {value ? formatThaiDate(value) : placeholder}
@@ -98,7 +98,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
               onChange('');
             }}
             aria-label="ล้างวันที่"
-            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-0.5 shrink-0"
+            className="text-(--text-muted) hover:text-(--text-primary) p-0.5 shrink-0"
           >
             <X size={13} />
           </button>
@@ -106,7 +106,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
       </div>
 
       {open && (
-        <div className="absolute left-0 z-50 mt-1.5 rounded-[10px] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.16)] animate-ks-enter">
+        <div className="absolute left-0 z-50 mt-1.5 rounded-[10px] border border-(--border-strong) bg-(--bg-surface) p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.16)] animate-ks-enter">
           <DayPicker
             mode="single"
             selected={selectedDate}
@@ -116,7 +116,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
             className="ks-rdp"
             showOutsideDays
           />
-          <div className="mt-2.5 pt-2.5 border-t border-[var(--border-hairline)] flex items-center justify-between text-[11px]">
+          <div className="mt-2.5 pt-2.5 border-t border-(--border-hairline) flex items-center justify-between text-[11px]">
             <button
               type="button"
               onClick={() => {

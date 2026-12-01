@@ -36,10 +36,10 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({
         : 'ไม่มีบทบาท';
       return (
         <div className="ks-card p-10 text-center space-y-3 max-w-md mx-auto mt-10 animate-ks-enter">
-          <Lock size={28} className="mx-auto text-[var(--text-muted)]" />
+          <Lock size={28} className="mx-auto text-(--text-muted)" />
           <div className="text-base font-semibold">ไม่มีสิทธิ์เข้าถึงส่วนนี้ในคลังปัจจุบัน</div>
-          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            คลัง <span className="font-semibold text-[var(--text-primary)]">{activeInventory?.name || '-'}</span>{' '}
+          <p className="text-xs text-(--text-secondary) leading-relaxed">
+            คลัง <span className="font-semibold text-(--text-primary)">{activeInventory?.name || '-'}</span>{' '}
             กำหนดบทบาทของคุณเป็น <span className="font-semibold">{roleLabel}</span> ซึ่งยังไม่ได้เปิดสิทธิ์หน้านี้
           </p>
           <div className="pt-2">

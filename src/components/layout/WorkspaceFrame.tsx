@@ -48,7 +48,7 @@ const WorkspaceGate: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   if (!isInitialized || authLoading) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center bg-[var(--bg-canvas)] text-xs text-[var(--text-muted)]">
+      <div className="min-h-dvh flex items-center justify-center bg-(--bg-canvas) text-xs text-(--text-muted)">
         กำลังเปิดระบบคลังสินค้า Kitten Stock...
       </div>
     );

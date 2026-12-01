@@ -128,7 +128,7 @@ export const QuickAddSelect: React.FC<QuickAddSelectProps> = ({
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={EMPTY_SENTINEL} className="text-[var(--text-muted)]">
+        <SelectItem value={EMPTY_SENTINEL} className="text-(--text-muted)">
           {placeholder}
         </SelectItem>
         {options.map((opt) => (
@@ -141,7 +141,7 @@ export const QuickAddSelect: React.FC<QuickAddSelectProps> = ({
             <SelectSeparator />
             <SelectItem
               value={QUICK_ADD_SENTINEL}
-              className="font-semibold text-[var(--pastel-slate-text)] focus:text-[var(--pastel-slate-text)]"
+              className="font-semibold text-(--pastel-slate-text) focus:text-(--pastel-slate-text)"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Plus size={12} />

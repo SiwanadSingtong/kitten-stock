@@ -70,7 +70,7 @@ export function DeleteDialog<T = unknown>({
                 {payload.description || (
                   <>
                     คุณต้องการลบ{entity}{' '}
-                    <span className="font-semibold text-[var(--text-primary)]">
+                    <span className="font-semibold text-(--text-primary)">
                       &ldquo;{payload.name}&rdquo;
                     </span>{' '}
                     ใช่หรือไม่?
@@ -93,7 +93,7 @@ export function DeleteDialog<T = unknown>({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-(--border-hairline)">
             <AlertDialogCancel asChild>
               <button
                 type="button"

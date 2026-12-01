@@ -100,17 +100,17 @@ export const InventorySwitcherModal: React.FC = () => {
         onClick={() => selectInventory(inv.id)}
         className={`w-full text-left rounded-[10px] border p-3.5 transition-colors ${
           isActive
-            ? 'border-[var(--text-primary)] bg-[var(--bg-subtle)]'
-            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
+            ? 'border-(--text-primary) bg-(--bg-subtle)'
+            : 'border-(--border-hairline) bg-(--bg-surface) hover:border-(--border-strong) hover:bg-(--bg-hover)'
         }`}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-semibold text-sm text-[var(--text-primary)] truncate">
+              <span className="font-semibold text-sm text-(--text-primary) truncate">
                 {inv.name}
               </span>
-              <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-active)] text-[var(--text-secondary)]">
+              <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded bg-(--bg-active) text-(--text-secondary)">
                 {inv.code}
               </span>
               {isActive && (
@@ -122,12 +122,12 @@ export const InventorySwitcherModal: React.FC = () => {
             </div>
 
             {inv.description && (
-              <p className="mt-1 text-xs text-[var(--text-secondary)] line-clamp-1">
+              <p className="mt-1 text-xs text-(--text-secondary) line-clamp-1">
                 {inv.description}
               </p>
             )}
 
-            <div className="mt-2.5 flex items-center gap-3 flex-wrap text-[11.5px] text-[var(--text-muted)]">
+            <div className="mt-2.5 flex items-center gap-3 flex-wrap text-[11.5px] text-(--text-muted)">
               <span className={`ks-badge ${roleMeta.badgeClass}`}>{roleMeta.label}</span>
               <span className="inline-flex items-center gap-1 font-mono-num">
                 <Package size={12} />
@@ -166,7 +166,7 @@ export const InventorySwitcherModal: React.FC = () => {
         <form onSubmit={handleCreate} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 ชื่อคลังสินค้า *
               </label>
               <input
@@ -179,7 +179,7 @@ export const InventorySwitcherModal: React.FC = () => {
               <FieldError message={fieldErrors.name} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 รหัสคลัง *
               </label>
               <input
@@ -194,7 +194,7 @@ export const InventorySwitcherModal: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               คำอธิบายคลัง
             </label>
             <input
@@ -208,7 +208,7 @@ export const InventorySwitcherModal: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 จุดแจ้งเตือนสินค้าใกล้หมดเริ่มต้น (ชิ้น)
               </label>
               <input
@@ -222,19 +222,19 @@ export const InventorySwitcherModal: React.FC = () => {
             </div>
 
             <div className="flex items-end pb-2">
-              <label className="inline-flex items-center gap-2 text-xs text-[var(--text-primary)]">
+              <label className="inline-flex items-center gap-2 text-xs text-(--text-primary)">
                 <input
                   type="checkbox"
                   checked={allowNegativeStock}
                   onChange={(e) => setAllowNegativeStock(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[var(--text-primary)]"
+                  className="h-4 w-4 rounded accent-(--text-primary)"
                 />
                 อนุญาตให้เบิกสต็อกติดลบได้
               </label>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
               onClick={() => {
@@ -255,7 +255,7 @@ export const InventorySwitcherModal: React.FC = () => {
           {/* Owned Inventories */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
                 <Building2 size={13} />
                 คลังของฉัน ({ownedList.length})
               </div>
@@ -276,8 +276,8 @@ export const InventorySwitcherModal: React.FC = () => {
 
           {/* Shared Inventories */}
           {sharedList.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-[var(--border-hairline)]">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="space-y-2 pt-2 border-t border-(--border-hairline)">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
                 <Share2 size={13} />
                 คลังที่ได้รับเชิญ ({sharedList.length})
               </div>

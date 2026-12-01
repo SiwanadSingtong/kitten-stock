@@ -73,7 +73,7 @@ export const StockCountView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">ตรวจนับสต็อก (Stock Count)</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          <p className="text-xs text-(--text-secondary) mt-0.5">
             กรอกยอดนับจริงหน้างานเทียบยอดในระบบของคลัง {activeInventory?.name} เพื่อปรับยอดอัตโนมัติ
           </p>
         </div>
@@ -93,7 +93,7 @@ export const StockCountView: React.FC = () => {
       {/* Audit Setup Bar */}
       <div className="ks-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+          <label className="block text-[11px] font-medium text-(--text-secondary) mb-1">
             เลือกจุดจัดเก็บ
           </label>
           <select
@@ -111,14 +111,14 @@ export const StockCountView: React.FC = () => {
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+          <label className="block text-[11px] font-medium text-(--text-secondary) mb-1">
             วันที่ตรวจนับ
           </label>
           <DatePicker value={countDate} onChange={setCountDate} />
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+          <label className="block text-[11px] font-medium text-(--text-secondary) mb-1">
             หมายเหตุรอบตรวจนับ
           </label>
           <input
@@ -134,21 +134,21 @@ export const StockCountView: React.FC = () => {
       {/* Summary Banner */}
       <div className="grid grid-cols-3 gap-3">
         <div className="ks-card p-3.5">
-          <div className="text-[11px] text-[var(--text-muted)]">รายการที่ตรวจนับ</div>
+          <div className="text-[11px] text-(--text-muted)">รายการที่ตรวจนับ</div>
           <div className="mt-1 text-lg font-semibold font-mono-num">{lines.length} SKU</div>
         </div>
         <div className="ks-card p-3.5">
-          <div className="text-[11px] text-[var(--text-muted)]">รายการที่ยอดไม่ตรง</div>
+          <div className="text-[11px] text-(--text-muted)">รายการที่ยอดไม่ตรง</div>
           <div className="mt-1 text-lg font-semibold font-mono-num">{changedCount} รายการ</div>
         </div>
         <div className="ks-card p-3.5">
-          <div className="text-[11px] text-[var(--text-muted)]">ผลต่างสุทธิ</div>
+          <div className="text-[11px] text-(--text-muted)">ผลต่างสุทธิ</div>
           <div
             className={`mt-1 text-lg font-semibold font-mono-num ${
               totalVariance > 0
-                ? 'text-[var(--pastel-sage-text)]'
+                ? 'text-(--pastel-sage-text)'
                 : totalVariance < 0
-                ? 'text-[var(--pastel-rose-text)]'
+                ? 'text-(--pastel-rose-text)'
                 : ''
             }`}
           >
@@ -162,23 +162,23 @@ export const StockCountView: React.FC = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              <tr className="border-b border-(--border-hairline) bg-(--bg-subtle) text-[11px] uppercase tracking-wider text-(--text-muted)">
                 <th className="py-2.5 px-4 font-semibold">สินค้า / SKU</th>
                 <th className="py-2.5 px-3 font-semibold text-right">ยอดในระบบ</th>
                 <th className="py-2.5 px-3 font-semibold text-right">ยอดนับจริง</th>
                 <th className="py-2.5 px-4 font-semibold text-right">ผลต่าง (Variance)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)] text-sm">
+            <tbody className="divide-y divide-(--border-hairline) text-sm">
               {lines.map((line) => (
-                <tr key={line.productId} className="hover:bg-[var(--bg-subtle)]">
+                <tr key={line.productId} className="hover:bg-(--bg-subtle)">
                   <td className="px-4 py-3">
                     <div className="font-medium">{line.productName}</div>
-                    <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                    <div className="text-[11px] font-mono-num text-(--text-muted)">
                       {line.sku}
                     </div>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono-num text-[var(--text-secondary)]">
+                  <td className="px-3 py-3 text-right font-mono-num text-(--text-secondary)">
                     {formatNumber(line.systemQty)} {line.unit}
                   </td>
                   <td className="px-3 py-3 text-right">
@@ -216,13 +216,13 @@ export const StockCountView: React.FC = () => {
             <ClipboardCheck size={16} />
             ประวัติการตรวจนับล่าสุด ({stockCounts.length})
           </div>
-          <div className="divide-y divide-[var(--border-hairline)] text-xs">
+          <div className="divide-y divide-(--border-hairline) text-xs">
             {stockCounts.slice(0, 6).map((sc) => (
               <div key={sc.id} className="py-2.5 flex items-center justify-between gap-2">
                 <div>
                   <span className="font-mono-num font-semibold">{formatThaiDate(sc.countDate)}</span>
-                  <span className="text-[var(--text-muted)]"> · @{sc.createdBy}</span>
-                  {sc.note && <span className="text-[var(--text-secondary)]"> — {sc.note}</span>}
+                  <span className="text-(--text-muted)"> · @{sc.createdBy}</span>
+                  {sc.note && <span className="text-(--text-secondary)"> — {sc.note}</span>}
                 </div>
                 <span className="font-mono-num ks-badge ks-badge-info">
                   ตรวจ {sc.items.length} SKU · ผลต่าง{' '}

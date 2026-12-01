@@ -37,7 +37,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
           side={side}
           sideOffset={6}
           className={cn(
-            'z-[80] max-w-[260px] rounded-md border border-[var(--border-strong)] bg-[var(--text-primary)] px-2.5 py-1 text-[11px] font-medium leading-snug text-[var(--text-inverse)] shadow-lg',
+            'z-80 max-w-65 rounded-md border border-(--border-strong) bg-(--text-primary) px-2.5 py-1 text-[11px] font-medium leading-snug text-(--text-inverse) shadow-lg',
             'animate-in fade-in-0 zoom-in-95',
             'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
             'data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1',
@@ -45,7 +45,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
           )}
         >
           {content}
-          <TooltipPrimitive.Arrow className="fill-[var(--text-primary)]" width={8} height={4} />
+          <TooltipPrimitive.Arrow className="fill-(--text-primary)" width={8} height={4} />
         </TooltipPrimitive.Content>
       </TooltipPrimitive.Portal>
     </TooltipPrimitive.Root>

@@ -17,7 +17,7 @@ const SelectTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       'ks-input flex items-center justify-between gap-2 text-left text-xs sm:text-sm',
-      'data-[placeholder]:text-[var(--text-muted)] disabled:cursor-not-allowed disabled:opacity-50',
+      'data-placeholder:text-(--text-muted) disabled:cursor-not-allowed disabled:opacity-50',
       '[&>span]:line-clamp-1',
       className
     )}
@@ -25,7 +25,7 @@ const SelectTrigger = React.forwardRef<
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown size={14} className="shrink-0 text-[var(--text-muted)]" />
+      <ChevronDown size={14} className="shrink-0 text-(--text-muted)" />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ));
@@ -40,7 +40,7 @@ const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        'relative z-[70] max-h-72 min-w-[8rem] overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xl',
+        'relative z-70 max-h-72 min-w-32 overflow-hidden rounded-lg border border-(--border-hairline) bg-(--bg-surface) text-(--text-primary) shadow-xl',
         'data-[state=open]:animate-in data-[state=closed]:animate-out',
         'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
@@ -50,19 +50,19 @@ const SelectContent = React.forwardRef<
       )}
       {...props}
     >
-      <SelectPrimitive.ScrollUpButton className="flex cursor-default items-center justify-center py-1 text-[var(--text-muted)]">
+      <SelectPrimitive.ScrollUpButton className="flex cursor-default items-center justify-center py-1 text-(--text-muted)">
         <ChevronUp size={13} />
       </SelectPrimitive.ScrollUpButton>
       <SelectPrimitive.Viewport
         className={cn(
           'p-1',
           position === 'popper' &&
-            'h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)]'
+            'h-(--radix-select-trigger-height) w-full min-w-(--radix-select-trigger-width)'
         )}
       >
         {children}
       </SelectPrimitive.Viewport>
-      <SelectPrimitive.ScrollDownButton className="flex cursor-default items-center justify-center py-1 text-[var(--text-muted)]">
+      <SelectPrimitive.ScrollDownButton className="flex cursor-default items-center justify-center py-1 text-(--text-muted)">
         <ChevronDown size={13} />
       </SelectPrimitive.ScrollDownButton>
     </SelectPrimitive.Content>
@@ -78,8 +78,8 @@ const SelectItem = React.forwardRef<
     ref={ref}
     className={cn(
       'relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-xs outline-none transition-colors',
-      'focus:bg-[var(--bg-hover)] focus:text-[var(--text-primary)]',
-      'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+      'focus:bg-(--bg-hover) focus:text-(--text-primary)',
+      'data-disabled:pointer-events-none data-disabled:opacity-50',
       className
     )}
     {...props}
@@ -100,7 +100,7 @@ const SelectSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Separator
     ref={ref}
-    className={cn('-mx-1 my-1 h-px bg-[var(--border-hairline)]', className)}
+    className={cn('-mx-1 my-1 h-px bg-(--border-hairline)', className)}
     {...props}
   />
 ));

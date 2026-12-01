@@ -11,7 +11,7 @@ export const DataTable: React.FC<DataTableProps> = ({ headers, children }) => {
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+            <tr className="border-b border-(--border-hairline) bg-(--bg-subtle) text-[11px] uppercase tracking-wider text-(--text-muted)">
               {headers.map((col, idx) => (
                 <th
                   key={col.label}
@@ -24,7 +24,7 @@ export const DataTable: React.FC<DataTableProps> = ({ headers, children }) => {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--border-hairline)] text-sm">
+          <tbody className="divide-y divide-(--border-hairline) text-sm">
             {children}
           </tbody>
         </table>

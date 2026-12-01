@@ -196,7 +196,7 @@ export const SettingsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">ตั้งค่าคลัง &amp; สิทธิ์สมาชิก</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          <p className="text-xs text-(--text-secondary) mt-0.5">
             เชิญผู้ใช้อื่นเข้ามาดูหรือช่วยจัดการคลัง &quot;{activeInventory?.name}&quot; พร้อมกำหนดสิทธิ์รายข้อ
           </p>
         </div>
@@ -215,7 +215,7 @@ export const SettingsView: React.FC = () => {
         <div className="ks-card p-5 space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2">
-              <ShieldCheck size={16} className="text-[var(--pastel-sage-text)]" />
+              <ShieldCheck size={16} className="text-(--pastel-sage-text)" />
               <h2 className="text-sm font-semibold">สิทธิ์การใช้งานของคุณในคลังนี้</h2>
             </div>
             <span className={`ks-badge ${ROLE_META[currentMembership.role].badgeClass}`}>
@@ -252,7 +252,7 @@ export const SettingsView: React.FC = () => {
               <Users size={15} />
               สมาชิกและบทบาทหน้าที่ในคลัง ({activeMembers.length} คน)
             </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            <p className="text-xs text-(--text-muted) mt-0.5">
               เชิญผู้ใช้รายอื่นด้วย Username/อีเมล และกำหนดได้ละเอียดว่าแต่ละคนทำอะไรในคลังนี้ได้บ้าง
             </p>
           </div>
@@ -269,7 +269,7 @@ export const SettingsView: React.FC = () => {
           </RoleGuard>
         </div>
 
-        <div className="divide-y divide-[var(--border-hairline)]">
+        <div className="divide-y divide-(--border-hairline)">
           {activeMembers.map((member) => {
             const roleMeta = ROLE_META[member.role];
             const enabledCount =
@@ -285,7 +285,7 @@ export const SettingsView: React.FC = () => {
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-semibold">{member.displayName || member.username}</span>
-                    <span className="font-mono-num text-xs text-[var(--text-muted)]">
+                    <span className="font-mono-num text-xs text-(--text-muted)">
                       @{member.username}
                     </span>
                     <span className={`ks-badge ${roleMeta.badgeClass}`}>{roleMeta.label}</span>
@@ -293,7 +293,7 @@ export const SettingsView: React.FC = () => {
                       <span className="ks-badge ks-badge-warning">รอตอบรับคำเชิญ</span>
                     )}
                   </div>
-                  <div className="text-[11.5px] text-[var(--text-muted)]">
+                  <div className="text-[11.5px] text-(--text-muted)">
                     เปิดใช้งาน {enabledCount} จาก {PERMISSION_CATALOG.length} สิทธิ์ · เชิญโดย @
                     {member.invitedBy}
                   </div>
@@ -323,7 +323,7 @@ export const SettingsView: React.FC = () => {
                             data: { kind: 'member' },
                           })
                         }
-                        className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                        className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
                         aria-label="ลบสมาชิก"
                       >
                         <Trash2 size={14} />
@@ -344,7 +344,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 ชื่อคลังสินค้า
               </label>
               <input
@@ -356,7 +356,7 @@ export const SettingsView: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 รหัสคลัง
               </label>
               <input
@@ -370,7 +370,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               คำอธิบายคลัง
             </label>
             <input
@@ -383,7 +383,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 จุดแจ้งเตือนสินค้าใกล้หมดเริ่มต้น (ชิ้น)
               </label>
               <input
@@ -400,14 +400,14 @@ export const SettingsView: React.FC = () => {
                   type="checkbox"
                   checked={allowNegative}
                   onChange={(e) => setAllowNegative(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[var(--text-primary)]"
+                  className="h-4 w-4 rounded accent-(--text-primary)"
                 />
                 อนุญาตให้สต็อกติดลบได้เมื่อเบิกออกเกินยอดคงเหลือ
               </label>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-(--border-hairline)">
             {isOwner && activeInventory ? (
               <button
                 type="button"
@@ -420,7 +420,7 @@ export const SettingsView: React.FC = () => {
                     data: { kind: 'inventory' },
                   })
                 }
-                className="ks-btn-ghost px-3 py-2 text-xs text-[var(--pastel-rose-text)]"
+                className="ks-btn-ghost px-3 py-2 text-xs text-(--pastel-rose-text)"
               >
                 ลบคลังสินค้านี้
               </button>
@@ -492,7 +492,7 @@ export const SettingsView: React.FC = () => {
           {!editingMember && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   Username หรืออีเมลผู้รับเชิญ *
                 </label>
                 <input
@@ -505,7 +505,7 @@ export const SettingsView: React.FC = () => {
                 <FieldError message={memberErrors.username} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ชื่อแสดง (ไม่บังคับ)
                 </label>
                 <input
@@ -521,7 +521,7 @@ export const SettingsView: React.FC = () => {
 
           {/* Base Role Selector */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-[var(--text-secondary)]">
+            <label className="block text-xs font-medium text-(--text-secondary)">
               บทบาทหน้าที่เริ่มต้น (Role Preset)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -534,12 +534,12 @@ export const SettingsView: React.FC = () => {
                     onClick={() => handleRolePresetChange(r)}
                     className={`rounded-lg border p-2.5 text-left transition-colors ${
                       active
-                        ? 'border-[var(--text-primary)] bg-[var(--bg-subtle)]'
-                        : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                        ? 'border-(--text-primary) bg-(--bg-subtle)'
+                        : 'border-(--border-hairline) hover:border-(--border-strong)'
                     }`}
                   >
                     <div className="text-xs font-semibold">{ROLE_META[r].label}</div>
-                    <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)] leading-snug">
+                    <div className="mt-0.5 text-[10.5px] text-(--text-muted) leading-snug">
                       {ROLE_META[r].description}
                     </div>
                   </button>
@@ -549,13 +549,13 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Granular Permission Checkboxes */}
-          <div className="space-y-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="space-y-2 pt-2 border-t border-(--border-hairline)">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold">
                 กำหนดสิทธิ์การแก้ไขรายข้อ ({countEnabledPermissions(memberPerms)}/
                 {PERMISSION_CATALOG.length})
               </span>
-              <span className="text-[11px] text-[var(--text-muted)]">
+              <span className="text-[11px] text-(--text-muted)">
                 ติ๊กปรับเพิ่มหรือลดจากค่าเริ่มต้นได้อิสระ
               </span>
             </div>
@@ -566,21 +566,21 @@ export const SettingsView: React.FC = () => {
                   key={perm.key}
                   className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors ${
                     memberPerms[perm.key]
-                      ? 'border-[var(--border-strong)] bg-[var(--bg-subtle)]'
-                      : 'border-[var(--border-hairline)] opacity-75'
+                      ? 'border-(--border-strong) bg-(--bg-subtle)'
+                      : 'border-(--border-hairline) opacity-75'
                   }`}
                 >
                   <input
                     type="checkbox"
                     checked={memberPerms[perm.key]}
                     onChange={() => togglePermKey(perm.key)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[var(--text-primary)]"
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-(--text-primary)"
                   />
                   <span className="min-w-0">
-                    <span className="block text-xs font-medium text-[var(--text-primary)]">
+                    <span className="block text-xs font-medium text-(--text-primary)">
                       {perm.label}
                     </span>
-                    <span className="block text-[10.5px] text-[var(--text-muted)] leading-snug">
+                    <span className="block text-[10.5px] text-(--text-muted) leading-snug">
                       {perm.description}
                     </span>
                   </span>
@@ -589,7 +589,7 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
               onClick={() => setMemberModalOpen(false)}

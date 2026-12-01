@@ -254,7 +254,7 @@ export const ProductsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">รายการสินค้า &amp; SKU</h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+          <p className="text-xs text-(--text-secondary) mt-0.5">
             คลัง {activeInventory?.name} · แสดง {items.length} รายการ
           </p>
         </div>
@@ -324,8 +324,8 @@ export const ProductsView: React.FC = () => {
                 onClick={() => setFilterStatus(tab.id)}
                 className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-[var(--text-primary)] text-[var(--text-inverse)]'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    ? 'bg-(--text-primary) text-(--text-inverse)'
+                    : 'bg-(--bg-subtle) text-(--text-secondary) hover:bg-(--bg-hover)'
                 }`}
               >
                 {tab.label}
@@ -339,7 +339,7 @@ export const ProductsView: React.FC = () => {
       {items.length === 0 ? (
         <div className="ks-card p-10 text-center space-y-2">
           <p className="text-sm font-medium">ไม่พบรายการสินค้าตามเงื่อนไขที่เลือก</p>
-          <p className="text-xs text-[var(--text-muted)]">
+          <p className="text-xs text-(--text-muted)">
             ลองล้างคำค้นหา หรือกดปุ่ม &quot;เพิ่มสินค้า&quot; เพื่อสร้าง SKU ใหม่ในคลังนี้
           </p>
         </div>
@@ -362,10 +362,10 @@ export const ProductsView: React.FC = () => {
                 const wh = whMap.get(item.warehouseId || '');
                 const health = STOCK_HEALTH_META[getProductStockHealth(item)];
                 return (
-                  <tr key={item.id} className="hover:bg-[var(--bg-subtle)] transition-colors">
+                  <tr key={item.id} className="hover:bg-(--bg-subtle) transition-colors">
                     <td className="px-4 py-3">
-                      <div className="font-medium text-[var(--text-primary)]">{item.name}</div>
-                      <div className="text-[11.5px] font-mono-num text-[var(--text-muted)]">
+                      <div className="font-medium text-(--text-primary)">{item.name}</div>
+                      <div className="text-[11.5px] font-mono-num text-(--text-muted)">
                         {item.sku}
                         {item.barcode ? ` · ${item.barcode}` : ''}
                       </div>
@@ -381,24 +381,24 @@ export const ProductsView: React.FC = () => {
                           );
                         })()}
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      <div className="text-[11px] text-(--text-muted) mt-0.5">
                         {wh?.name || '-'}
                         {item.binLocation ? ` · ช่อง ${item.binLocation}` : ''}
                       </div>
                     </td>
                     <td className="px-3 py-3 text-right font-mono-num">
-                      <div className="font-semibold text-[var(--text-primary)]">
+                      <div className="font-semibold text-(--text-primary)">
                         {formatNumber(item.stockQty)}{' '}
-                        <span className="text-xs font-normal text-[var(--text-muted)]">{item.unit}</span>
+                        <span className="text-xs font-normal text-(--text-muted)">{item.unit}</span>
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
+                      <div className="text-[11px] text-(--text-muted)">
                         ขั้นต่ำ {formatNumber(item.minStock)}
                       </div>
                     </td>
                     <td className="px-3 py-3 text-right font-mono-num">
                       <div className="font-medium">{formatCurrency(item.sellingPrice)}</div>
                       {canViewCost && (
-                        <div className="text-[11px] text-[var(--text-muted)]">
+                        <div className="text-[11px] text-(--text-muted)">
                           ทุน {formatCurrency(item.costPrice)}
                         </div>
                       )}
@@ -414,7 +414,7 @@ export const ProductsView: React.FC = () => {
                               type="button"
                               onClick={() => openQuickAdjust(item, 'IN')}
                               aria-label="รับเข้าด่วน (+IN)"
-                              className="ks-btn-ghost p-1.5 text-[var(--pastel-sage-text)]"
+                              className="ks-btn-ghost p-1.5 text-(--pastel-sage-text)"
                             >
                               <ArrowDownLeft size={15} />
                             </button>
@@ -426,7 +426,7 @@ export const ProductsView: React.FC = () => {
                               type="button"
                               onClick={() => openQuickAdjust(item, 'OUT')}
                               aria-label="เบิกออกด่วน (-OUT)"
-                              className="ks-btn-ghost p-1.5 text-[var(--pastel-rose-text)]"
+                              className="ks-btn-ghost p-1.5 text-(--pastel-rose-text)"
                             >
                               <ArrowUpRight size={15} />
                             </button>
@@ -455,7 +455,7 @@ export const ProductsView: React.FC = () => {
                                 })
                               }
                               aria-label="ลบสินค้า"
-                              className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                              className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -482,7 +482,7 @@ export const ProductsView: React.FC = () => {
                 <div key={item.id} className="ks-card ks-card-interactive p-4 flex flex-col justify-between gap-3">
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                      <span className="font-mono-num text-[11px] text-(--text-muted)">
                         {item.sku}
                       </span>
                       <span className={`ks-badge ${health.badgeClass}`}>{health.label}</span>
@@ -500,13 +500,13 @@ export const ProductsView: React.FC = () => {
                     })()}
                   </div>
 
-                  <div className="pt-3 border-t border-[var(--border-hairline)] flex items-end justify-between gap-2">
+                  <div className="pt-3 border-t border-(--border-hairline) flex items-end justify-between gap-2">
                     <div className="font-mono-num">
                       <div className="text-lg font-semibold leading-none">
                         {formatNumber(item.stockQty)}{' '}
-                        <span className="text-xs font-normal text-[var(--text-muted)]">{item.unit}</span>
+                        <span className="text-xs font-normal text-(--text-muted)">{item.unit}</span>
                       </div>
-                      <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-1 text-[11px] text-(--text-muted)">
                         ขาย {formatCurrency(item.sellingPrice)}
                         {canViewCost ? ` · ทุน ${formatCurrency(item.costPrice)}` : ''}
                       </div>
@@ -567,11 +567,11 @@ export const ProductsView: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Section 1: Basic Info */}
           <div className="space-y-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               ข้อมูลพื้นฐาน
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 ชื่อสินค้า *
               </label>
               <input
@@ -585,7 +585,7 @@ export const ProductsView: React.FC = () => {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   รหัสสินค้า (SKU) *
                 </label>
                 <div className="flex gap-1.5">
@@ -609,7 +609,7 @@ export const ProductsView: React.FC = () => {
                 <FieldError message={fieldErrors.sku} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   บาร์โค้ด (Barcode)
                 </label>
                 <input
@@ -624,13 +624,13 @@ export const ProductsView: React.FC = () => {
           </div>
 
           {/* Section 2: Classification & Location */}
-          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="space-y-3 pt-4 border-t border-(--border-hairline)">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               การจัดหมวดหมู่และตำแหน่ง
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   หมวดหมู่
                 </label>
                 <QuickAddSelect
@@ -651,7 +651,7 @@ export const ProductsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   จุดจัดเก็บ
                 </label>
                 <QuickAddSelect
@@ -671,7 +671,7 @@ export const ProductsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ซัพพลายเออร์หลัก
                 </label>
                 <QuickAddSelect
@@ -689,13 +689,13 @@ export const ProductsView: React.FC = () => {
           </div>
 
           {/* Section 3: Pricing & Stock */}
-          <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="space-y-3 pt-4 border-t border-(--border-hairline)">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               ราคาและสต็อก
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ราคาทุน (฿)
                 </label>
                 <input
@@ -710,7 +710,7 @@ export const ProductsView: React.FC = () => {
                 <FieldError message={fieldErrors.costPrice} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ราคาขาย (฿)
                 </label>
                 <input
@@ -725,7 +725,7 @@ export const ProductsView: React.FC = () => {
                 <FieldError message={fieldErrors.sellingPrice} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   {editing ? 'ยอดคงเหลือ' : 'ยอดตั้งต้น'}
                 </label>
                 <input
@@ -737,7 +737,7 @@ export const ProductsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   จุดสั่งซื้อขั้นต่ำ
                 </label>
                 <input
@@ -753,7 +753,7 @@ export const ProductsView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   หน่วยนับ *
                 </label>
                 <input
@@ -766,7 +766,7 @@ export const ProductsView: React.FC = () => {
                 <FieldError message={fieldErrors.unit} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ช่องวาง (Bin / Shelf)
                 </label>
                 <input
@@ -778,7 +778,7 @@ export const ProductsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   สถานะสินค้า
                 </label>
                 <select
@@ -794,8 +794,8 @@ export const ProductsView: React.FC = () => {
           </div>
 
           {/* Section 4: Notes */}
-          <div className="pt-4 border-t border-[var(--border-hairline)]">
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+          <div className="pt-4 border-t border-(--border-hairline)">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               หมายเหตุเพิ่มเติม
             </label>
             <textarea
@@ -807,7 +807,7 @@ export const ProductsView: React.FC = () => {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-(--border-hairline)">
             <button
               type="button"
               onClick={() => setModalOpen(false)}
@@ -835,7 +835,7 @@ export const ProductsView: React.FC = () => {
       >
         <form onSubmit={handleQuickAdjust} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               จำนวน ({quickAdjust?.product.unit}) *
             </label>
             <input
@@ -853,7 +853,7 @@ export const ProductsView: React.FC = () => {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               หมายเหตุ / เลขบิล
             </label>
             <input
@@ -864,7 +864,7 @@ export const ProductsView: React.FC = () => {
               className="ks-input"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
               onClick={() => setQuickAdjust(null)}

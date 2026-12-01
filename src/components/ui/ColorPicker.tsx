@@ -42,10 +42,10 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
   const badgeProps = getCategoryBadgeProps(value);
 
   return (
-    <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3">
+    <div className="space-y-3 rounded-xl border border-(--border-hairline) bg-(--bg-subtle) p-3">
       {/* Live Preview */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-[var(--text-secondary)]">ตัวอย่างสีที่เลือก</span>
+        <span className="text-[11px] font-medium text-(--text-secondary)">ตัวอย่างสีที่เลือก</span>
         <span className={badgeProps.className} style={badgeProps.style}>
           {previewLabel}
         </span>
@@ -53,7 +53,7 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
 
       {/* Built-in Semantic Pastel Presets */}
       <div className="space-y-1.5">
-        <div className="text-[11px] text-[var(--text-muted)]">สีพื้นฐาน</div>
+        <div className="text-[11px] text-(--text-muted)">สีพื้นฐาน</div>
         <div className="flex flex-wrap gap-1.5">
           {(Object.keys(PASTEL_TONE_META) as PastelTone[]).map((tone) => (
             <button
@@ -62,7 +62,7 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
               onClick={() => handleSelect(tone)}
               className={`ks-badge ${PASTEL_TONE_META[tone].badgeClass} transition-all ${
                 value === tone
-                  ? 'ring-2 ring-[var(--text-primary)] ring-offset-1 ring-offset-[var(--bg-subtle)]'
+                  ? 'ring-2 ring-(--text-primary) ring-offset-1 ring-offset-(--bg-subtle)'
                   : 'opacity-80 hover:opacity-100'
               }`}
             >
@@ -75,7 +75,7 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
       {/* Quick Swatches + react-colorful Popover */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] text-[var(--text-muted)]">เฉดสีเพิ่มเติม</span>
+          <span className="text-[11px] text-(--text-muted)">เฉดสีเพิ่มเติม</span>
           <Popover>
             <PopoverTrigger asChild>
               <button
@@ -91,7 +91,7 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
               </button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-64 space-y-3">
-              <div className="text-xs font-semibold text-[var(--text-primary)]">
+              <div className="text-xs font-semibold text-(--text-primary)">
                 ปรับแต่งสีตามต้องการ
               </div>
               <div className="ks-colorful">
@@ -105,7 +105,7 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
               </div>
               <div className="flex items-center gap-2">
                 <span
-                  className="h-8 w-8 shrink-0 rounded-md border border-[var(--border-strong)]"
+                  className="h-8 w-8 shrink-0 rounded-md border border-(--border-strong)"
                   style={{ backgroundColor: currentHex }}
                 />
                 <input
@@ -141,7 +141,7 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
                 style={{ backgroundColor: hex }}
                 className={`h-6 w-6 rounded-full border border-black/15 transition-transform hover:scale-110 ${
                   selected
-                    ? 'ring-2 ring-[var(--text-primary)] ring-offset-2 ring-offset-[var(--bg-subtle)] scale-105'
+                    ? 'ring-2 ring-(--text-primary) ring-offset-2 ring-offset-(--bg-subtle) scale-105'
                     : ''
                 }`}
               />

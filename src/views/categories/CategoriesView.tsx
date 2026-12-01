@@ -125,7 +125,7 @@ export const CategoriesView: React.FC = () => {
     <div className="space-y-6 animate-ks-enter">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">หมวดหมู่ &amp; จุดจัดเก็บ</h1>
-        <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+        <p className="text-xs text-(--text-secondary) mt-0.5">
           จัดระเบียบสินค้าและโซนวางของภายในคลัง {activeInventory?.name}
         </p>
       </div>
@@ -159,18 +159,18 @@ export const CategoriesView: React.FC = () => {
                     <span className={badge.className} style={badge.style}>
                       {cat.code}
                     </span>
-                    <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                    <span className="text-[11px] font-mono-num text-(--text-muted)">
                       {catCountMap.get(cat.id) || 0} SKU
                     </span>
                   </div>
                   <div className="mt-2 font-semibold text-sm">{cat.name}</div>
                   {cat.description && (
-                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{cat.description}</p>
+                    <p className="mt-0.5 text-xs text-(--text-secondary)">{cat.description}</p>
                   )}
                 </div>
 
                 <RoleGuard action="manage_categories">
-                  <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
+                  <div className="flex justify-end gap-1 pt-2 border-t border-(--border-hairline)">
                     <Tooltip content="แก้ไขหมวดหมู่">
                       <button
                         type="button"
@@ -193,7 +193,7 @@ export const CategoriesView: React.FC = () => {
                             data: { kind: 'category' },
                           })
                         }
-                        className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                        className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
                         aria-label="ลบหมวดหมู่"
                       >
                         <Trash2 size={14} />
@@ -208,7 +208,7 @@ export const CategoriesView: React.FC = () => {
       </section>
 
       {/* Warehouses / Storage Zones Section */}
-      <section className="space-y-3 pt-2 border-t border-[var(--border-hairline)]">
+      <section className="space-y-3 pt-2 border-t border-(--border-hairline)">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold inline-flex items-center gap-2">
             <MapPin size={15} />
@@ -231,10 +231,10 @@ export const CategoriesView: React.FC = () => {
             <div key={wh.id} className="ks-card p-4 flex flex-col justify-between gap-3">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-num text-xs font-semibold px-2 py-0.5 rounded bg-[var(--bg-active)]">
+                  <span className="font-mono-num text-xs font-semibold px-2 py-0.5 rounded bg-(--bg-active)">
                     {wh.code}
                   </span>
-                  <span className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                  <span className="text-[11px] font-mono-num text-(--text-muted)">
                     {whCountMap.get(wh.id) || 0} SKU
                   </span>
                 </div>
@@ -243,12 +243,12 @@ export const CategoriesView: React.FC = () => {
                   {wh.isDefault && <span className="ks-badge ks-badge-info">ค่าเริ่มต้น</span>}
                 </div>
                 {wh.address && (
-                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{wh.address}</p>
+                  <p className="mt-0.5 text-xs text-(--text-secondary)">{wh.address}</p>
                 )}
               </div>
 
               <RoleGuard action="manage_categories">
-                <div className="flex justify-end gap-1 pt-2 border-t border-[var(--border-hairline)]">
+                <div className="flex justify-end gap-1 pt-2 border-t border-(--border-hairline)">
                   <Tooltip content="แก้ไขจุดจัดเก็บ">
                     <button
                       type="button"
@@ -271,7 +271,7 @@ export const CategoriesView: React.FC = () => {
                           data: { kind: 'warehouse' },
                         })
                       }
-                      className="ks-btn-ghost p-1.5 hover:text-[var(--pastel-rose-text)]"
+                      className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
                       aria-label="ลบจุดจัดเก็บ"
                     >
                       <Trash2 size={14} />
@@ -293,7 +293,7 @@ export const CategoriesView: React.FC = () => {
         <form onSubmit={handleSaveCat} className="space-y-4">
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 ชื่อหมวดหมู่ *
               </label>
               <input
@@ -305,7 +305,7 @@ export const CategoriesView: React.FC = () => {
               <FieldError message={catErrors.name} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 รหัสย่อ *
               </label>
               <input
@@ -320,7 +320,7 @@ export const CategoriesView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1.5">
               สีป้ายหมวดหมู่
             </label>
             <ColorPicker
@@ -331,7 +331,7 @@ export const CategoriesView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               คำอธิบาย
             </label>
             <input
@@ -342,7 +342,7 @@ export const CategoriesView: React.FC = () => {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button type="button" onClick={() => setCatModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
               ยกเลิก
             </button>
@@ -362,7 +362,7 @@ export const CategoriesView: React.FC = () => {
         <form onSubmit={handleSaveWh} className="space-y-4">
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 ชื่อจุดจัดเก็บ *
               </label>
               <input
@@ -374,7 +374,7 @@ export const CategoriesView: React.FC = () => {
               <FieldError message={whErrors.name} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 รหัสโซน *
               </label>
               <input
@@ -389,7 +389,7 @@ export const CategoriesView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
               ตำแหน่ง / รายละเอียด
             </label>
             <input
@@ -405,12 +405,12 @@ export const CategoriesView: React.FC = () => {
               type="checkbox"
               checked={whDefault}
               onChange={(e) => setWhDefault(e.target.checked)}
-              className="h-4 w-4 rounded accent-[var(--text-primary)]"
+              className="h-4 w-4 rounded accent-(--text-primary)"
             />
             ตั้งเป็นจุดจัดเก็บค่าเริ่มต้นเมื่อเพิ่มสินค้าใหม่
           </label>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
+          <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button type="button" onClick={() => setWhModalOpen(false)} className="ks-btn-secondary px-3.5 py-2 text-xs">
               ยกเลิก
             </button>

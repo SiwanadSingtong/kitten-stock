@@ -69,15 +69,15 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({ open, onCl
       maxWidthClass="sm:max-w-xl"
     >
       <div className="space-y-4">
-        <div className="flex items-center gap-2 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2">
-          <Search size={15} className="text-[var(--text-muted)]" />
+        <div className="flex items-center gap-2 rounded-[6px] border border-(--border-strong) bg-(--bg-subtle) px-3 py-2">
+          <Search size={15} className="text-(--text-muted)" />
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="พิมพ์ชื่อสินค้า, SKU, บาร์โค้ด หรือชื่อหน้า..."
-            className="w-full bg-transparent text-sm outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+            className="w-full bg-transparent text-sm outline-none text-(--text-primary) placeholder:text-(--text-muted)"
           />
         </div>
 
@@ -87,20 +87,20 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({ open, onCl
             onClose();
             setInventorySwitcherOpen(true);
           }}
-          className="w-full flex items-center justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-xs hover:border-[var(--border-strong)] transition-colors"
+          className="w-full flex items-center justify-between rounded-md border border-(--border-hairline) bg-(--bg-subtle) px-3 py-2 text-xs hover:border-(--border-strong) transition-colors"
         >
-          <span className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)]">
+          <span className="inline-flex items-center gap-2 font-medium text-(--text-primary)">
             <Building2 size={14} />
             สลับคลังสินค้า / สร้างคลังใหม่
           </span>
-          <span className="text-[11px] text-[var(--text-muted)] font-mono-num">
+          <span className="text-[11px] text-(--text-muted) font-mono-num">
             {activeInventory?.code}
           </span>
         </button>
 
         {matchedProducts.length > 0 && (
           <div className="space-y-1">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-(--text-muted) px-1">
               สินค้าในคลัง ({matchedProducts.length})
             </div>
             {matchedProducts.map((p) => {
@@ -113,13 +113,13 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({ open, onCl
                     router.push('/products');
                     onClose();
                   }}
-                  className="w-full flex items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left hover:bg-[var(--bg-hover)] transition-colors"
+                  className="w-full flex items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left hover:bg-(--bg-hover) transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                    <div className="text-xs font-medium text-(--text-primary) truncate">
                       {p.name}
                     </div>
-                    <div className="text-[11px] font-mono-num text-[var(--text-muted)]">
+                    <div className="text-[11px] font-mono-num text-(--text-muted)">
                       {p.sku}
                     </div>
                   </div>
@@ -136,8 +136,8 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({ open, onCl
         )}
 
         {matchedRoutes.length > 0 && (
-          <div className="space-y-1 pt-2 border-t border-[var(--border-hairline)]">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1">
+          <div className="space-y-1 pt-2 border-t border-(--border-hairline)">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-(--text-muted) px-1">
               ทางลัดหน้าจอ
             </div>
             {matchedRoutes.map((route) => {
@@ -150,7 +150,7 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({ open, onCl
                     router.push(route.href);
                     onClose();
                   }}
-                  className="w-full flex items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
+                  className="w-full flex items-center justify-between rounded-md px-2.5 py-2 text-xs font-medium text-(--text-secondary) hover:bg-(--bg-hover) hover:text-(--text-primary) transition-colors"
                 >
                   <span className="inline-flex items-center gap-2">
                     <Icon size={15} />

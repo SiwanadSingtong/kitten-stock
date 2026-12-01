@@ -206,11 +206,11 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
 
   return (
     <TooltipProvider delayDuration={180}>
-      <div className="min-h-[100dvh] flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <div className="min-h-dvh flex flex-col lg:flex-row bg-(--bg-canvas) text-(--text-primary)">
       {/* Desktop Collapsible Sidebar */}
       <aside
-        className={`relative hidden lg:flex lg:shrink-0 lg:flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] sticky top-0 h-[100dvh] transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          collapsed ? 'lg:w-[4.5rem]' : 'lg:w-60'
+        className={`hidden lg:flex lg:shrink-0 lg:flex-col border-r border-(--border-hairline) bg-(--bg-surface) sticky top-0 h-dvh transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          collapsed ? 'lg:w-18' : 'lg:w-60'
         }`}
       >
         {/* Edge-Mounted Collapse / Expand Toggle */}
@@ -224,7 +224,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
               onClick={toggleCollapsed}
               aria-label={collapsed ? 'ขยายแถบเมนูด้านข้าง' : 'ย่อแถบเมนูด้านข้าง'}
               aria-expanded={!collapsed}
-              className="flex items-center justify-center h-7 w-7 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-sm hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+              className="flex items-center justify-center h-7 w-7 rounded-full border border-(--border-strong) bg-(--bg-surface) text-(--text-secondary) shadow-sm hover:text-(--text-primary) hover:bg-(--bg-hover) transition-colors"
             >
               {collapsed ? <PanelLeftOpen size={13} /> : <PanelLeftClose size={13} />}
             </button>
@@ -254,7 +254,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                   <div className="font-editorial text-xl leading-none tracking-tight whitespace-nowrap">
                     KITTEN
                   </div>
-                  <div className="text-[9.5px] uppercase tracking-[0.14em] text-[var(--text-muted)] mt-0.5 whitespace-nowrap">
+                  <div className="text-[9.5px] uppercase tracking-[0.14em] text-(--text-muted) mt-0.5 whitespace-nowrap">
                     Stock Vault
                   </div>
                 </div>
@@ -292,25 +292,25 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
             <button
               type="button"
               onClick={() => setInventorySwitcherOpen(true)}
-              className={`w-full flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] transition-colors text-left ${
+              className={`w-full flex items-center rounded-lg border border-(--border-hairline) bg-(--bg-subtle) hover:border-(--border-strong) transition-colors text-left ${
                 collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-2.5 py-2'
               }`}
             >
               <span className="flex items-center gap-2 min-w-0">
-                <Building2 size={15} className="shrink-0 text-[var(--text-secondary)]" />
+                <Building2 size={15} className="shrink-0 text-(--text-secondary)" />
                 {!collapsed && (
                   <span className="min-w-0">
-                    <span className="block text-xs font-semibold text-[var(--text-primary)] truncate">
+                    <span className="block text-xs font-semibold text-(--text-primary) truncate">
                       {activeInventory?.name || 'เลือกคลังสินค้า'}
                     </span>
-                    <span className="block text-[10px] text-[var(--text-muted)] truncate">
+                    <span className="block text-[10px] text-(--text-muted) truncate">
                       {activeInventory?.code} · {inventories.length} คลัง
                       {roleBadge ? ` · ${currentMembership?.role}` : ''}
                     </span>
                   </span>
                 )}
               </span>
-              {!collapsed && <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-muted)]" />}
+              {!collapsed && <ChevronsUpDown size={13} className="shrink-0 text-(--text-muted)" />}
             </button>
           </Tooltip>
         </div>
@@ -321,7 +321,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
             <button
               type="button"
               onClick={onOpenSearch}
-              className={`w-full flex items-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors ${
+              className={`w-full flex items-center rounded-md border border-(--border-hairline) bg-(--bg-subtle) text-xs text-(--text-secondary) hover:border-(--border-strong) transition-colors ${
                 collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-2.5 py-1.5'
               }`}
             >
@@ -344,11 +344,11 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           {navGroups.map((group) => (
             <div key={group.groupLabel} className="space-y-0.5">
               {!collapsed ? (
-                <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">
+                <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-(--text-muted) whitespace-nowrap">
                   {group.groupLabel}
                 </div>
               ) : (
-                <div className="mx-2 my-1 h-px bg-[var(--border-hairline)]" />
+                <div className="mx-2 my-1 h-px bg-(--border-hairline)" />
               )}
 
               {group.items.map((item) => {
@@ -368,15 +368,15 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                           collapsed ? 'justify-center py-2 px-2' : 'justify-between px-2.5 py-1.5'
                         } ${
                           active
-                            ? 'font-semibold text-[var(--text-primary)]'
-                            : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                            ? 'font-semibold text-(--text-primary)'
+                            : 'font-medium text-(--text-secondary) hover:bg-(--bg-hover) hover:text-(--text-primary)'
                         }`}
                       >
                         {active && (
                           <motion.span
                             layoutId="ks-sidebar-active-pill"
                             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                            className="absolute inset-0 rounded-md bg-[var(--bg-active)]"
+                            className="absolute inset-0 rounded-md bg-(--bg-active)"
                           />
                         )}
                         <span className="relative z-10 inline-flex items-center gap-2 min-w-0">
@@ -389,7 +389,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                             className={`relative z-10 font-mono-num text-[11px] shrink-0 ${
                               item.urgent
                                 ? 'ks-badge ks-badge-warning px-1.5 py-0 text-[10px]'
-                                : 'text-[var(--text-muted)]'
+                                : 'text-(--text-muted)'
                             }`}
                           >
                             {item.count}
@@ -397,7 +397,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                         )}
 
                         {collapsed && item.urgent && (
-                          <span className="absolute top-1.5 right-2 z-10 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
+                          <span className="absolute top-1.5 right-2 z-10 h-1.5 w-1.5 rounded-full bg-(--bar-ochre)" />
                         )}
                       </Link>
                     </Tooltip>
@@ -410,23 +410,23 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
 
         {/* Bottom Sidebar User & Controls */}
         <div
-          className={`border-t border-[var(--border-hairline)] space-y-2 ${
+          className={`border-t border-(--border-hairline) space-y-2 ${
             collapsed ? 'p-2' : 'p-3'
           }`}
         >
           {!collapsed && (
-            <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-2">
+            <div className="rounded-md border border-(--border-hairline) bg-(--bg-subtle) px-2.5 py-2">
               <div className="text-xs font-semibold font-mono-num truncate">
                 @{authUser?.username || 'kitten_owner'}
               </div>
-              <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+              <div className="text-[10.5px] text-(--text-muted) truncate">
                 {roleBadge ? roleBadge.label : 'โหมด Local Demo'}
               </div>
             </div>
           )}
 
           <div
-            className={`flex items-center pt-1 border-t border-[var(--border-hairline)] ${
+            className={`flex items-center pt-1 border-t border-(--border-hairline) ${
               collapsed ? 'flex-col gap-1' : 'justify-between gap-1'
             }`}
           >
@@ -435,7 +435,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 type="button"
                 onClick={() => void signOut()}
                 aria-label="ออกจากระบบ"
-                className={`inline-flex items-center rounded-md text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--pastel-rose-text)] transition-colors ${
+                className={`inline-flex items-center rounded-md text-xs font-medium text-(--text-secondary) hover:bg-(--bg-hover) hover:text-(--pastel-rose-text) transition-colors ${
                   collapsed ? 'justify-center p-2' : 'flex-1 gap-2 px-2.5 py-1.5'
                 }`}
               >
@@ -459,12 +459,12 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
       </aside>
 
       {/* Mobile Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pt-safe">
+      <header className="lg:hidden sticky top-0 z-30 border-b border-(--border-hairline) bg-(--bg-surface)/95 backdrop-blur-md pt-safe">
         <div className="flex items-center justify-between h-14 px-3 gap-2">
           <button
             type="button"
             onClick={() => setInventorySwitcherOpen(true)}
-            className="flex items-center gap-2 min-w-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1.5"
+            className="flex items-center gap-2 min-w-0 rounded-md border border-(--border-hairline) bg-(--bg-subtle) px-2.5 py-1.5"
           >
             <img
               src="/icon.svg"
@@ -474,14 +474,14 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
               className="h-6 w-6 shrink-0"
             />
             <div className="min-w-0 text-left">
-              <div className="text-xs font-semibold truncate max-w-[135px]">
+              <div className="text-xs font-semibold truncate max-w-33.75">
                 {activeInventory?.name || 'เลือกคลัง'}
               </div>
-              <div className="text-[10px] font-mono-num text-[var(--text-muted)]">
+              <div className="text-[10px] font-mono-num text-(--text-muted)">
                 {formatCompactCurrency(canViewCost ? totalCostValue : totalRetailValue)}
               </div>
             </div>
-            <ChevronsUpDown size={13} className="shrink-0 text-[var(--text-muted)]" />
+            <ChevronsUpDown size={13} className="shrink-0 text-(--text-muted)" />
           </button>
 
           <div className="flex items-center gap-0.5 shrink-0">
@@ -505,7 +505,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
               href="/settings"
               aria-label="ตั้งค่าและสมาชิก"
               className={`ks-btn-ghost flex h-9 w-9 items-center justify-center ${
-                isRouteActive('/settings') ? 'text-[var(--text-primary)] bg-[var(--bg-active)]' : ''
+                isRouteActive('/settings') ? 'text-(--text-primary) bg-(--bg-active)' : ''
               }`}
             >
               <Settings size={17} />
@@ -524,7 +524,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="เมนูหลักมือถือ"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md pb-safe"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-(--border-hairline) bg-(--bg-surface)/95 backdrop-blur-md pb-safe"
       >
         <div className="grid grid-cols-6 h-15 px-0.5">
           {mobileNavItems.map((item) => {
@@ -534,8 +534,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
               <Link
                 key={item.id}
                 href={item.href}
-                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] transition-colors ${
-                  active ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-12 transition-colors ${
+                  active ? 'text-(--text-primary)' : 'text-(--text-muted)'
                 }`}
               >
                 <Icon size={19} strokeWidth={active ? 2.2 : 1.7} />
@@ -547,7 +547,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                   {item.shortLabel}
                 </span>
                 {item.urgent && (
-                  <span className="absolute top-2 right-3 h-1.5 w-1.5 rounded-full bg-[var(--bar-ochre)]" />
+                  <span className="absolute top-2 right-3 h-1.5 w-1.5 rounded-full bg-(--bar-ochre)" />
                 )}
               </Link>
             );

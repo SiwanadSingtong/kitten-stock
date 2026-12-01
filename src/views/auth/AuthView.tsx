@@ -46,7 +46,7 @@ export const AuthView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-canvas)] px-4 py-10">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-(--bg-canvas) px-4 py-10">
       <div className="w-full max-w-md space-y-5 animate-ks-enter">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -59,7 +59,7 @@ export const AuthView: React.FC = () => {
             />
             <div>
               <div className="font-editorial text-2xl leading-none">KITTEN</div>
-              <div className="text-[10.5px] uppercase tracking-[0.14em] text-[var(--text-muted)]">
+              <div className="text-[10.5px] uppercase tracking-[0.14em] text-(--text-muted)">
                 Stock &amp; Inventory
               </div>
             </div>
@@ -76,7 +76,7 @@ export const AuthView: React.FC = () => {
         </div>
 
         <div className="ks-card p-6 space-y-5">
-          <div className="flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1 text-xs font-medium">
+          <div className="flex rounded-md border border-(--border-hairline) bg-(--bg-subtle) p-1 text-xs font-medium">
             <button
               type="button"
               onClick={() => {
@@ -86,8 +86,8 @@ export const AuthView: React.FC = () => {
               }}
               className={`flex-1 py-1.5 rounded-[5px] transition-colors ${
                 mode === 'login'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs font-semibold'
-                  : 'text-[var(--text-secondary)]'
+                  ? 'bg-(--bg-surface) text-(--text-primary) shadow-xs font-semibold'
+                  : 'text-(--text-secondary)'
               }`}
             >
               เข้าสู่ระบบ
@@ -101,8 +101,8 @@ export const AuthView: React.FC = () => {
               }}
               className={`flex-1 py-1.5 rounded-[5px] transition-colors ${
                 mode === 'signup'
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs font-semibold'
-                  : 'text-[var(--text-secondary)]'
+                  ? 'bg-(--bg-surface) text-(--text-primary) shadow-xs font-semibold'
+                  : 'text-(--text-secondary)'
               }`}
             >
               สมัครสมาชิก
@@ -111,7 +111,7 @@ export const AuthView: React.FC = () => {
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 Username หรืออีเมล
               </label>
               <input
@@ -125,7 +125,7 @@ export const AuthView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                 รหัสผ่าน
               </label>
               <input
@@ -140,7 +140,7 @@ export const AuthView: React.FC = () => {
 
             {mode === 'signup' && (
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
                   ยืนยันรหัสผ่าน
                 </label>
                 <input
@@ -155,7 +155,7 @@ export const AuthView: React.FC = () => {
             )}
 
             {errorMsg && (
-              <div className="rounded-md bg-[var(--pastel-rose-bg)] text-[var(--pastel-rose-text)] px-3 py-2 text-xs">
+              <div className="rounded-md bg-(--pastel-rose-bg) text-(--pastel-rose-text) px-3 py-2 text-xs">
                 {errorMsg}
               </div>
             )}
@@ -174,7 +174,7 @@ export const AuthView: React.FC = () => {
             </button>
           </form>
 
-          <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2">
+          <div className="pt-3 border-t border-(--border-hairline) space-y-2">
             <button
               type="button"
               onClick={enterLocalGuestMode}
@@ -184,7 +184,7 @@ export const AuthView: React.FC = () => {
               <ArrowRight size={13} />
             </button>
             {!isSupabaseConfigured && (
-              <p className="text-[11px] text-center text-[var(--text-muted)]">
+              <p className="text-[11px] text-center text-(--text-muted)">
                 ยังไม่ได้ตั้งค่า Supabase ในไฟล์ .env — ระบบพร้อมทำงานในโหมด Local Demo
               </p>
             )}
