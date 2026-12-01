@@ -487,6 +487,7 @@ export const SettingsView: React.FC = () => {
         }
         subtitle={`คลัง: ${activeInventory?.name}`}
         maxWidthClass="sm:max-w-xl"
+        autoFocus={!editingMember}
       >
         <form onSubmit={handleSubmitMember} className="space-y-4">
           {!editingMember && (

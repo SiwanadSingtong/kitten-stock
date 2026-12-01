@@ -289,6 +289,7 @@ export const CategoriesView: React.FC = () => {
         open={catModalOpen}
         onClose={() => setCatModalOpen(false)}
         title={editingCat ? 'แก้ไขหมวดหมู่สินค้า' : 'เพิ่มหมวดหมู่สินค้า'}
+        autoFocus={!editingCat}
       >
         <form onSubmit={handleSaveCat} className="space-y-4">
           <div className="grid grid-cols-3 gap-3">
@@ -358,6 +359,7 @@ export const CategoriesView: React.FC = () => {
         open={whModalOpen}
         onClose={() => setWhModalOpen(false)}
         title={editingWh ? 'แก้ไขจุดจัดเก็บ' : 'เพิ่มจุดจัดเก็บ / โซนใหม่'}
+        autoFocus={!editingWh}
       >
         <form onSubmit={handleSaveWh} className="space-y-4">
           <div className="grid grid-cols-3 gap-3">

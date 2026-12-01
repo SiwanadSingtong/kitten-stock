@@ -563,6 +563,7 @@ export const ProductsView: React.FC = () => {
         title={editing ? 'แก้ไขข้อมูลสินค้า' : 'เพิ่มสินค้าใหม่เข้าคลัง'}
         subtitle={`คลัง: ${activeInventory?.name}`}
         maxWidthClass="sm:max-w-2xl"
+        autoFocus={!editing}
       >
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Section 1: Basic Info */}

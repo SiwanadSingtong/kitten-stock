@@ -234,6 +234,7 @@ export const SuppliersView: React.FC = () => {
         onClose={() => setModalOpen(false)}
         title={editing ? 'แก้ไขข้อมูลซัพพลายเออร์' : 'เพิ่มซัพพลายเออร์ใหม่'}
         maxWidthClass="sm:max-w-xl"
+        autoFocus={!editing}
       >
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-3">
