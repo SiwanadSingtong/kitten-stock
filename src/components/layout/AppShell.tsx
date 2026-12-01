@@ -336,7 +336,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
 
         {/* Primary Navigation */}
         <nav
-          className={`flex-1 min-h-0 py-1 space-y-2.5 overflow-y-auto overflow-x-hidden overscroll-contain ${
+          className={`flex-1 min-h-0 py-1 space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain ${
             collapsed ? 'px-2' : 'px-2.5'
           }`}
           aria-label="เมนูหลัก"
@@ -344,7 +344,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           {navGroups.map((group) => (
             <div key={group.groupLabel} className="space-y-0.5">
               {!collapsed ? (
-                <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-(--text-muted) whitespace-nowrap">
+                <div className="px-3 pt-1 pb-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-(--text-muted) whitespace-nowrap">
                   {group.groupLabel}
                 </div>
               ) : (
@@ -364,8 +364,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                     >
                       <Link
                         href={item.href}
-                        className={`relative w-full flex items-center rounded-md text-[13px] transition-colors ${
-                          collapsed ? 'justify-center py-2 px-2' : 'justify-between px-2.5 py-1.5'
+                        className={`relative w-full flex items-center rounded-md text-[14px] transition-colors ${
+                          collapsed ? 'justify-center py-2.5 px-2' : 'justify-between px-3 py-2'
                         } ${
                           active
                             ? 'font-semibold text-(--text-primary)'
@@ -379,8 +379,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                             className="absolute inset-0 rounded-md bg-(--bg-active)"
                           />
                         )}
-                        <span className="relative z-10 inline-flex items-center gap-2 min-w-0">
-                          <Icon size={16} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
+                        <span className="relative z-10 inline-flex items-center gap-2.5 min-w-0">
+                          <Icon size={17} strokeWidth={active ? 2.2 : 1.8} className="shrink-0" />
                           {!collapsed && <span className="truncate">{item.label}</span>}
                         </span>
 
@@ -435,11 +435,11 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 type="button"
                 onClick={() => void signOut()}
                 aria-label="ออกจากระบบ"
-                className={`inline-flex items-center rounded-md text-xs font-medium text-(--text-secondary) hover:bg-(--bg-hover) hover:text-(--pastel-rose-text) transition-colors ${
-                  collapsed ? 'justify-center p-2' : 'flex-1 gap-2 px-2.5 py-1.5'
+                className={`inline-flex items-center rounded-md text-[14px] font-medium text-(--text-secondary) hover:bg-(--bg-hover) hover:text-(--pastel-rose-text) transition-colors ${
+                  collapsed ? 'justify-center py-2.5 px-2' : 'flex-1 gap-2.5 px-3 py-2'
                 }`}
               >
-                <LogOut size={16} />
+                <LogOut size={17} />
                 {!collapsed && <span className="whitespace-nowrap">ออกจากระบบ</span>}
               </button>
             </Tooltip>
@@ -449,9 +449,9 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 type="button"
                 onClick={toggleTheme}
                 aria-label="สลับโหมดสีสว่าง/มืด"
-                className="ks-btn-ghost p-2"
+                className="ks-btn-ghost p-2.5"
               >
-                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
               </button>
             </Tooltip>
           </div>
