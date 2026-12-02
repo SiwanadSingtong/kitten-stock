@@ -3,6 +3,7 @@
 import { ArrowRight, Eye, EyeOff, LogIn, Moon, Sun, UserPlus } from 'lucide-react';
 import React, { useState } from 'react';
 import { FieldError } from '@/components/ui/FieldError';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Tooltip, TooltipProvider } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { isSupabaseConfigured } from '@/lib/supabase';
@@ -53,14 +54,8 @@ export const AuthView: React.FC = () => {
       <div className="min-h-dvh flex flex-col items-center justify-center bg-(--bg-canvas) px-4 py-10">
       <div className="w-full max-w-md space-y-5 animate-ks-enter">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/icon.svg"
-              alt="Kitten Stock"
-              width={36}
-              height={36}
-              className="h-9 w-9 shrink-0"
-            />
+          <div className="flex items-center gap-3">
+            <BrandLogo size={40} />
             <div>
               <div className="font-editorial text-2xl leading-none">KITTEN</div>
               <div className="text-[10.5px] uppercase tracking-[0.14em] text-(--text-muted)">

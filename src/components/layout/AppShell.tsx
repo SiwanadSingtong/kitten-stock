@@ -24,6 +24,7 @@ import { usePathname } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DemoOnboardingTour } from '@/components/onboarding/DemoOnboardingTour';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Tooltip, TooltipProvider } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { formatCompactCurrency, getProductStockHealth } from '@/lib/format';
@@ -241,15 +242,9 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           <Tooltip content="KITTEN — Stock & Inventory" side="right" disabled={!collapsed}>
             <Link
               href="/"
-              className={`flex items-center min-w-0 ${collapsed ? 'justify-center' : 'gap-2'}`}
+              className={`flex items-center min-w-0 ${collapsed ? 'justify-center' : 'gap-2.5'}`}
             >
-              <img
-                src="/icon.svg"
-                alt="Kitten Stock"
-                width={30}
-                height={30}
-                className="h-7.5 w-7.5 shrink-0"
-              />
+              <BrandLogo size={32} />
               {!collapsed && (
                 <div className="min-w-0">
                   <div className="font-editorial text-xl leading-none tracking-tight whitespace-nowrap">
@@ -469,13 +464,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
             onClick={() => setInventorySwitcherOpen(true)}
             className="flex items-center gap-2 min-w-0 rounded-md border border-(--border-hairline) bg-(--bg-subtle) px-2.5 py-1.5"
           >
-            <img
-              src="/icon.svg"
-              alt="Kitten Stock"
-              width={24}
-              height={24}
-              className="h-6 w-6 shrink-0"
-            />
+            <BrandLogo size={26} />
             <div className="min-w-0 text-left">
               <div className="text-xs font-semibold truncate max-w-33.75">
                 {activeInventory?.name || 'เลือกคลัง'}

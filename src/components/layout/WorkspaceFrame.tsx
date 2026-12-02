@@ -6,6 +6,7 @@ import { SWRConfig } from 'swr';
 import { AppShell } from '@/components/layout/AppShell';
 import { InventorySwitcherModal } from '@/components/modals/InventorySwitcherModal';
 import { QuickCommandModal } from '@/components/modals/QuickCommandModal';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Toast } from '@/components/ui/Toast';
 import { useInventory } from '@/context/InventoryContext';
 import { InventoryProvider } from '@/context/InventoryProvider';
@@ -48,8 +49,9 @@ const WorkspaceGate: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   if (!isInitialized || authLoading) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-(--bg-canvas) text-xs text-(--text-muted)">
-        กำลังเปิดระบบคลังสินค้า Kitten Stock...
+      <div className="min-h-dvh flex flex-col items-center justify-center gap-3 bg-(--bg-canvas) text-xs text-(--text-muted)">
+        <BrandLogo size={44} className="animate-pulse" />
+        <span>กำลังเปิดระบบคลังสินค้า Kitten Stock...</span>
       </div>
     );
   }
