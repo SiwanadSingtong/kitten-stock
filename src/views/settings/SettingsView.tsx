@@ -39,6 +39,7 @@ import type {
 
 export const SettingsView: React.FC = () => {
   const {
+    inventories,
     activeInventory,
     activeMembers,
     currentMembership,
@@ -92,6 +93,7 @@ export const SettingsView: React.FC = () => {
   const canManageMembers = canPerformAction(currentMembership, 'manage_members');
   const canManageSettings = canPerformAction(currentMembership, 'manage_settings');
   const isOwner = currentMembership?.role === 'owner';
+  const isLastInventory = inventories.length <= 1;
 
   const openInviteModal = () => {
     setEditingMember(null);
@@ -417,21 +419,28 @@ export const SettingsView: React.FC = () => {
 
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-(--border-hairline)">
             {isOwner && activeInventory ? (
-              <button
-                type="button"
-                onClick={() =>
-                  setDeleteTarget({
-                    id: activeInventory.id,
-                    name: activeInventory.name,
-                    entityLabel: 'คลังสินค้า',
-                    warning: 'ข้อมูลสินค้า ประวัติความเคลื่อนไหว และสมาชิกทั้งหมดในคลังนี้จะถูกลบอย่างถาวร',
-                    data: { kind: 'inventory' },
-                  })
-                }
-                className="ks-btn-ghost px-3 py-2 text-xs text-(--pastel-rose-text)"
+              <Tooltip
+                content="ไม่สามารถลบได้ เนื่องจากระบบต้องมีคลังสินค้าหลักอย่างน้อย 1 คลัง"
+                disabled={!isLastInventory}
+                className={isLastInventory ? 'cursor-not-allowed' : undefined}
               >
-                ลบคลังสินค้านี้
-              </button>
+                <button
+                  type="button"
+                  disabled={isLastInventory}
+                  onClick={() =>
+                    setDeleteTarget({
+                      id: activeInventory.id,
+                      name: activeInventory.name,
+                      entityLabel: 'คลังสินค้า',
+                      warning: 'ข้อมูลสินค้า ประวัติความเคลื่อนไหว และสมาชิกทั้งหมดในคลังนี้จะถูกลบอย่างถาวร',
+                      data: { kind: 'inventory' },
+                    })
+                  }
+                  className="ks-btn-ghost px-3 py-2 text-xs text-(--pastel-rose-text) disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  ลบคลังสินค้านี้
+                </button>
+              </Tooltip>
             ) : (
               <span />
             )}

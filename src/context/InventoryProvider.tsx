@@ -18,24 +18,43 @@ import {
   translateAuthError,
   usernameToSupabaseEmail,
 } from '@/lib/supabase';
+import {
+  commitStockCountInDb,
+  createInventoryInDb,
+  deleteCategoryInDb,
+  deleteInventoryInDb,
+  deleteMemberInDb,
+  deleteProductInDb,
+  deleteSupplierInDb,
+  deleteWarehouseInDb,
+  fetchUserInventoryStore,
+  recordStockMovementInDb,
+  subscribeToInventoryRealtime,
+  updateInventoryInDb,
+  upsertCategoryInDb,
+  upsertMemberInDb,
+  upsertProductInDb,
+  upsertSupplierInDb,
+  upsertWarehouseInDb,
+} from '@/lib/supabaseSync';
 import { invalidateInventorySearchCache } from '@/lib/useInventorySearch';
 import type {
   AuthUserInfo,
   InventoryMember,
   InventoryStoreData,
   InventoryWorkspace,
+  ProductItem,
   StockMovement,
   SyncStatus,
 } from '@/types/inventory';
 
-const STORAGE_KEY = 'kitten_stock_store_v1';
 const USER_STORAGE_PREFIX = 'kitten_stock_store_user_';
 const ACTIVE_INV_KEY = 'kitten_stock_active_inv_v1';
 const THEME_KEY = 'kitten_stock_theme_v1';
 const GUEST_MODE_KEY = 'kitten_stock_guest_mode_v1';
 
-function getStorageKeyForUser(userId?: string | null): string {
-  return userId ? `${USER_STORAGE_PREFIX}${userId}` : STORAGE_KEY;
+function getStorageKeyForUser(userId: string): string {
+  return `${USER_STORAGE_PREFIX}${userId}`;
 }
 
 function mapSupabaseUser(user: User): AuthUserInfo {
@@ -46,30 +65,19 @@ function mapSupabaseUser(user: User): AuthUserInfo {
   };
 }
 
-function loadStoreForUser(user?: AuthUserInfo | null): InventoryStoreData {
+function loadCachedUserStore(user: AuthUserInfo): InventoryStoreData {
   if (typeof window === 'undefined') return createEmptyInventoryStore();
-  const key = getStorageKeyForUser(user?.id);
-  const createFallback = () =>
-    user
-      ? createFreshMemberStore(user.id, user.username)
-      : createSampleInventoryStore();
-
+  const key = getStorageKeyForUser(user.id);
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) {
-      const fresh = createFallback();
-      localStorage.setItem(key, JSON.stringify(fresh));
-      return fresh;
-    }
+    if (!raw) return createFreshMemberStore(user.id, user.username);
     const parsed = JSON.parse(raw) as InventoryStoreData;
     if (!parsed || !Array.isArray(parsed.inventories) || parsed.inventories.length === 0) {
-      const fresh = createFallback();
-      localStorage.setItem(key, JSON.stringify(fresh));
-      return fresh;
+      return createFreshMemberStore(user.id, user.username);
     }
     return parsed;
   } catch {
-    return createFallback();
+    return createFreshMemberStore(user.id, user.username);
   }
 }
 
@@ -106,12 +114,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setTheme('dark');
     }
 
-    const initial = loadStoreForUser(null);
-    setStore(initial);
-
-    const savedInvId = localStorage.getItem(ACTIVE_INV_KEY);
-    const validInv = initial.inventories.find((i) => i.id === savedInvId);
-    setActiveInventoryId(validInv ? validInv.id : initial.inventories[0]?.id || '');
+    // Local Demo always starts fresh on page load (ephemeral in-memory cache only)
+    const demoStore = createSampleInventoryStore();
+    setStore(demoStore);
+    setActiveInventoryId(demoStore.inventories[0]?.id || '');
 
     const savedGuest = localStorage.getItem(GUEST_MODE_KEY) === '1';
     if (!isSupabaseConfigured || savedGuest) {
@@ -137,15 +143,57 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const applyUserStore = useCallback((user: AuthUserInfo | null) => {
-    const userStore = loadStoreForUser(user);
-    setStore(userStore);
-    const savedInvId = localStorage.getItem(ACTIVE_INV_KEY);
-    const validInv = userStore.inventories.find((i) => i.id === savedInvId);
-    setActiveInventoryId(validInv ? validInv.id : userStore.inventories[0]?.id || '');
-    setStoreRevision((r) => r + 1);
-    void invalidateInventorySearchCache();
-  }, []);
+  const syncFromSupabase = useCallback(
+    async (user: AuthUserInfo) => {
+      if (!supabase) return;
+      setSyncStatus('syncing');
+      const res = await fetchUserInventoryStore(user.id, user.username);
+      if (!res.ok || !res.data) {
+        setSyncStatus('error');
+        showToast(`ซิงก์ข้อมูลจาก Supabase ไม่สำเร็จ: ${res.error || 'เกิดข้อผิดพลาด'}`);
+        return;
+      }
+      const remoteStore = res.data;
+      setStore(remoteStore);
+      try {
+        localStorage.setItem(getStorageKeyForUser(user.id), JSON.stringify(remoteStore));
+      } catch {
+        // ignore storage quota errors
+      }
+      setActiveInventoryId((prevId) => {
+        const savedInvId = localStorage.getItem(ACTIVE_INV_KEY);
+        const preferred = remoteStore.inventories.find((i) => i.id === (prevId || savedInvId));
+        return preferred ? preferred.id : remoteStore.inventories[0]?.id || '';
+      });
+      setStoreRevision((r) => r + 1);
+      void invalidateInventorySearchCache();
+      setSyncStatus('synced');
+    },
+    [showToast]
+  );
+
+  const applyUserSession = useCallback(
+    (user: AuthUserInfo | null) => {
+      if (!user) {
+        const demoStore = createSampleInventoryStore();
+        setStore(demoStore);
+        setActiveInventoryId(demoStore.inventories[0]?.id || '');
+        setSyncStatus('local');
+        setStoreRevision((r) => r + 1);
+        void invalidateInventorySearchCache();
+        return;
+      }
+      // Instant warm cache while fetching live Supabase data
+      const cached = loadCachedUserStore(user);
+      setStore(cached);
+      const savedInvId = localStorage.getItem(ACTIVE_INV_KEY);
+      const validInv = cached.inventories.find((i) => i.id === savedInvId);
+      setActiveInventoryId(validInv ? validInv.id : cached.inventories[0]?.id || '');
+      setStoreRevision((r) => r + 1);
+      void syncFromSupabase(user);
+    },
+    [syncFromSupabase]
+  );
 
   // Supabase Auth Listener
   useEffect(() => {
@@ -159,22 +207,20 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (data.session?.user) {
         const mapped = mapSupabaseUser(data.session.user);
         setAuthUser(mapped);
-        applyUserStore(mapped);
-        setSyncStatus('synced');
+        applyUserSession(mapped);
       }
       setAuthLoading(false);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') return;
       if (session?.user) {
         const mapped = mapSupabaseUser(session.user);
         setAuthUser(mapped);
-        applyUserStore(mapped);
-        setSyncStatus('synced');
+        applyUserSession(mapped);
       } else {
         setAuthUser(null);
-        applyUserStore(null);
-        setSyncStatus('local');
+        applyUserSession(null);
       }
     });
 
@@ -182,18 +228,22 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [applyUserStore]);
+  }, [applyUserSession]);
 
-  const activeStorageKey = getStorageKeyForUser(authUser?.id);
+  const activeStorageKey = authUser ? getStorageKeyForUser(authUser.id) : null;
 
   const commitStore = useCallback(
     (updater: (prev: InventoryStoreData) => InventoryStoreData) => {
       setStore((prev) => {
         const next = updater(prev);
-        try {
-          localStorage.setItem(activeStorageKey, JSON.stringify(next));
-        } catch {
-          // ignore storage quota errors
+        // Only persist to localStorage for authenticated users (warm cache).
+        // Local Demo stays ephemeral in memory so refresh resets back to default demo data.
+        if (activeStorageKey) {
+          try {
+            localStorage.setItem(activeStorageKey, JSON.stringify(next));
+          } catch {
+            // ignore storage quota errors
+          }
         }
         return next;
       });
@@ -201,6 +251,23 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       void invalidateInventorySearchCache();
     },
     [activeStorageKey]
+  );
+
+  const runRemoteMutation = useCallback(
+    (fn: () => Promise<{ ok: boolean; error?: string }>) => {
+      if (!authUser || !supabase) return;
+      setSyncStatus('syncing');
+      void fn().then((res) => {
+        if (!res.ok) {
+          setSyncStatus('error');
+          showToast(`ซิงก์ข้อมูลไม่สำเร็จ: ${res.error || 'เกิดข้อผิดพลาด'}`);
+          void syncFromSupabase(authUser);
+          return;
+        }
+        setSyncStatus('synced');
+      });
+    },
+    [authUser, showToast, syncFromSupabase]
   );
 
   const currentUserId = authUser?.id || 'local-owner';
@@ -213,6 +280,14 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [inventories, activeInventoryId]);
 
   const effectiveInventoryId = activeInventory?.id || '';
+
+  // Subscribe to Supabase Realtime changes for the active inventory
+  useEffect(() => {
+    if (!authUser || !supabase || !effectiveInventoryId) return;
+    return subscribeToInventoryRealtime(effectiveInventoryId, () => {
+      void syncFromSupabase(authUser);
+    });
+  }, [authUser, effectiveInventoryId, syncFromSupabase]);
 
   const selectInventory = useCallback(
     (inventoryId: string) => {
@@ -337,10 +412,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }));
       setActiveInventoryId(id);
       localStorage.setItem(ACTIVE_INV_KEY, id);
+      runRemoteMutation(async () => {
+        const res = await createInventoryInDb(newInv, ownerMember);
+        if (!res.ok) return res;
+        return upsertWarehouseInDb(defaultZone);
+      });
       showToast(`สร้างคลังใหม่ "${newInv.name}" เรียบร้อย`);
       return { ok: true, inventory: newInv };
     },
-    [commitStore, currentUserId, currentUsername, showToast]
+    [commitStore, currentUserId, currentUsername, runRemoteMutation, showToast]
   );
 
   const updateActiveInventory: InventoryContextValue['updateActiveInventory'] = useCallback(
@@ -353,9 +433,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           inv.id === effectiveInventoryId ? { ...inv, ...patch, updatedAt: now } : inv
         ),
       }));
+      runRemoteMutation(() => updateInventoryInDb(effectiveInventoryId, patch));
       showToast('บันทึกการตั้งค่าคลังสินค้าแล้ว');
     },
-    [commitStore, effectiveInventoryId, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
   );
 
   const deleteInventory: InventoryContextValue['deleteInventory'] = useCallback(
@@ -381,10 +462,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setActiveInventoryId(remaining[0].id);
         localStorage.setItem(ACTIVE_INV_KEY, remaining[0].id);
       }
+      runRemoteMutation(() => deleteInventoryInDb(inventoryId));
       showToast(`ลบคลัง "${target.name}" แล้ว`);
       return { ok: true };
     },
-    [commitStore, effectiveInventoryId, showToast, store.inventories]
+    [commitStore, effectiveInventoryId, runRemoteMutation, showToast, store.inventories]
   );
 
   // Invite Member & Granular Permission Control
@@ -413,10 +495,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         members: [...prev.members, newMember],
       }));
+      runRemoteMutation(() => upsertMemberInDb(newMember));
       showToast(`เชิญ @${cleanedUsername} เข้าสู่คลังเรียบร้อยแล้ว`);
       return { ok: true };
     },
-    [activeMembers, commitStore, currentUsername, effectiveInventoryId, showToast]
+    [activeMembers, commitStore, currentUsername, effectiveInventoryId, runRemoteMutation, showToast]
   );
 
   const updateMemberPermissions: InventoryContextValue['updateMemberPermissions'] = useCallback(
@@ -426,22 +509,20 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (target.role === 'owner') {
         return { ok: false, error: 'ไม่สามารถแก้ไขสิทธิ์ของเจ้าของคลังหลักได้' };
       }
+      const updatedMember: InventoryMember = {
+        ...target,
+        role: patch.role ?? target.role,
+        permissions: patch.permissions ? { ...patch.permissions } : target.permissions,
+      };
       commitStore((prev) => ({
         ...prev,
-        members: prev.members.map((m) =>
-          m.id === memberId
-            ? {
-                ...m,
-                role: patch.role ?? m.role,
-                permissions: patch.permissions ? { ...patch.permissions } : m.permissions,
-              }
-            : m
-        ),
+        members: prev.members.map((m) => (m.id === memberId ? updatedMember : m)),
       }));
+      runRemoteMutation(() => upsertMemberInDb(updatedMember));
       showToast(`อัปเดตบทบาทและสิทธิ์ของ @${target.username} แล้ว`);
       return { ok: true };
     },
-    [activeMembers, commitStore, showToast]
+    [activeMembers, commitStore, runRemoteMutation, showToast]
   );
 
   const removeMember: InventoryContextValue['removeMember'] = useCallback(
@@ -455,10 +536,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         members: prev.members.filter((m) => m.id !== memberId),
       }));
+      runRemoteMutation(() => deleteMemberInDb(memberId));
       showToast(`ถอดถอน @${target.username} ออกจากคลังแล้ว`);
       return { ok: true };
     },
-    [activeMembers, commitStore, showToast]
+    [activeMembers, commitStore, runRemoteMutation, showToast]
   );
 
   // Products CRUD
@@ -475,20 +557,38 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       const now = new Date().toISOString();
       if (input.id) {
+        const existing = products.find((p) => p.id === input.id);
+        const updatedProduct: ProductItem = {
+          ...(existing || {
+            id: input.id,
+            inventoryId: effectiveInventoryId,
+            sku: cleanSku,
+            name: input.name,
+            unit: input.unit,
+            costPrice: input.costPrice,
+            sellingPrice: input.sellingPrice,
+            stockQty: input.stockQty,
+            minStock: input.minStock,
+            status: input.status,
+            updatedAt: now,
+          }),
+          ...input,
+          id: input.id,
+          sku: cleanSku,
+          inventoryId: effectiveInventoryId,
+          updatedAt: now,
+        };
         commitStore((prev) => ({
           ...prev,
-          products: prev.products.map((p) =>
-            p.id === input.id
-              ? { ...p, ...input, sku: cleanSku, inventoryId: effectiveInventoryId, updatedAt: now }
-              : p
-          ),
+          products: prev.products.map((p) => (p.id === input.id ? updatedProduct : p)),
         }));
+        runRemoteMutation(() => upsertProductInDb(updatedProduct));
         showToast(`อัปเดตสินค้า "${input.name}" แล้ว`);
         return { ok: true };
       }
 
       const newId = createId('prd');
-      const newProduct = {
+      const newProduct: ProductItem = {
         ...input,
         id: newId,
         sku: cleanSku,
@@ -521,10 +621,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         products: [newProduct, ...prev.products],
         movements: openingMovement ? [openingMovement, ...prev.movements] : prev.movements,
       }));
+      runRemoteMutation(async () => {
+        if (openingMovement) {
+          const prodRes = await upsertProductInDb({ ...newProduct, stockQty: 0 });
+          if (!prodRes.ok) return prodRes;
+          return recordStockMovementInDb(openingMovement);
+        }
+        return upsertProductInDb(newProduct);
+      });
       showToast(`เพิ่มสินค้า "${input.name}" เรียบร้อย`);
       return { ok: true };
     },
-    [commitStore, currentUsername, effectiveInventoryId, products, showToast]
+    [commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation, showToast]
   );
 
   const deleteProduct = useCallback(
@@ -533,9 +641,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         products: prev.products.filter((p) => p.id !== productId),
       }));
+      runRemoteMutation(() => deleteProductInDb(productId));
       showToast('ลบรายการสินค้าแล้ว');
     },
-    [commitStore, showToast]
+    [commitStore, runRemoteMutation, showToast]
   );
 
   // Stock Movement Recording
@@ -609,11 +718,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ),
         movements: [newMov, ...prev.movements],
       }));
+      runRemoteMutation(() => recordStockMovementInDb(newMov));
 
       showToast(`บันทึก ${input.type} สำหรับ "${product.name}" แล้ว`);
       return { ok: true };
     },
-    [activeInventory, commitStore, currentUsername, effectiveInventoryId, products, showToast]
+    [activeInventory, commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation, showToast]
   );
 
   // Commit Stock Count Audit
@@ -662,11 +772,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         movements: [...adjustMovements, ...prev.movements],
         stockCounts: [countRecord, ...prev.stockCounts],
       }));
+      runRemoteMutation(() => commitStockCountInDb(countRecord, adjustMovements));
 
       showToast(`บันทึกการตรวจนับสต็อกเรียบร้อย (ปรับยอด ${changedLines.length} รายการ)`);
       return { ok: true, adjustedCount: changedLines.length };
     },
-    [commitStore, currentUsername, effectiveInventoryId, showToast]
+    [commitStore, currentUsername, effectiveInventoryId, runRemoteMutation, showToast]
   );
 
   // Categories, Warehouses, Suppliers CRUD
@@ -675,21 +786,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!effectiveInventoryId) return undefined;
       const now = new Date().toISOString();
       const id = input.id ?? createId('cat');
+      const nextCat = { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now };
       commitStore((prev) => ({
         ...prev,
         categories: input.id
-          ? prev.categories.map((c) =>
-              c.id === input.id ? { ...c, ...input, updatedAt: now } : c
-            )
-          : [
-              { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now },
-              ...prev.categories,
-            ],
+          ? prev.categories.map((c) => (c.id === input.id ? nextCat : c))
+          : [nextCat, ...prev.categories],
       }));
+      runRemoteMutation(() => upsertCategoryInDb(nextCat));
       showToast(input.id ? 'อัปเดตหมวดหมู่แล้ว' : 'เพิ่มหมวดหมู่สินค้าแล้ว');
       return id;
     },
-    [commitStore, effectiveInventoryId, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
   );
 
   const deleteCategory = useCallback(
@@ -701,9 +809,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           p.categoryId === categoryId ? { ...p, categoryId: undefined } : p
         ),
       }));
+      runRemoteMutation(() => deleteCategoryInDb(categoryId));
       showToast('ลบหมวดหมู่สินค้าแล้ว');
     },
-    [commitStore, showToast]
+    [commitStore, runRemoteMutation, showToast]
   );
 
   const saveWarehouse: InventoryContextValue['saveWarehouse'] = useCallback(
@@ -711,21 +820,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!effectiveInventoryId) return undefined;
       const now = new Date().toISOString();
       const id = input.id ?? createId('wh');
+      const nextWh = { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now };
       commitStore((prev) => ({
         ...prev,
         warehouses: input.id
-          ? prev.warehouses.map((w) =>
-              w.id === input.id ? { ...w, ...input, updatedAt: now } : w
-            )
-          : [
-              { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now },
-              ...prev.warehouses,
-            ],
+          ? prev.warehouses.map((w) => (w.id === input.id ? nextWh : w))
+          : [nextWh, ...prev.warehouses],
       }));
+      runRemoteMutation(() => upsertWarehouseInDb(nextWh));
       showToast(input.id ? 'อัปเดตจุดจัดเก็บแล้ว' : 'เพิ่มจุดจัดเก็บใหม่แล้ว');
       return id;
     },
-    [commitStore, effectiveInventoryId, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
   );
 
   const deleteWarehouse = useCallback(
@@ -737,9 +843,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           p.warehouseId === warehouseId ? { ...p, warehouseId: undefined } : p
         ),
       }));
+      runRemoteMutation(() => deleteWarehouseInDb(warehouseId));
       showToast('ลบจุดจัดเก็บแล้ว');
     },
-    [commitStore, showToast]
+    [commitStore, runRemoteMutation, showToast]
   );
 
   const saveSupplier: InventoryContextValue['saveSupplier'] = useCallback(
@@ -747,21 +854,18 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!effectiveInventoryId) return undefined;
       const now = new Date().toISOString();
       const id = input.id ?? createId('sup');
+      const nextSup = { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now };
       commitStore((prev) => ({
         ...prev,
         suppliers: input.id
-          ? prev.suppliers.map((s) =>
-              s.id === input.id ? { ...s, ...input, updatedAt: now } : s
-            )
-          : [
-              { ...input, id, inventoryId: effectiveInventoryId, updatedAt: now },
-              ...prev.suppliers,
-            ],
+          ? prev.suppliers.map((s) => (s.id === input.id ? nextSup : s))
+          : [nextSup, ...prev.suppliers],
       }));
+      runRemoteMutation(() => upsertSupplierInDb(nextSup));
       showToast(input.id ? 'อัปเดตข้อมูลซัพพลายเออร์แล้ว' : 'เพิ่มซัพพลายเออร์ใหม่แล้ว');
       return id;
     },
-    [commitStore, effectiveInventoryId, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
   );
 
   const deleteSupplier = useCallback(
@@ -773,9 +877,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           p.supplierId === supplierId ? { ...p, supplierId: undefined } : p
         ),
       }));
+      runRemoteMutation(() => deleteSupplierInDb(supplierId));
       showToast('ลบซัพพลายเออร์แล้ว');
     },
-    [commitStore, showToast]
+    [commitStore, runRemoteMutation, showToast]
   );
 
   // Backup / Restore
@@ -814,6 +919,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Auth Actions
   const enterLocalGuestMode = useCallback(() => {
+    const demoStore = createSampleInventoryStore();
+    setStore(demoStore);
+    setActiveInventoryId(demoStore.inventories[0]?.id || '');
+    setSyncStatus('local');
     setLocalGuestMode(true);
     localStorage.setItem(GUEST_MODE_KEY, '1');
     showToast('เข้าสู่ระบบโหมด Local Demo แล้ว');

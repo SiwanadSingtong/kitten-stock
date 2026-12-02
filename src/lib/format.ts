@@ -63,11 +63,16 @@ export function formatThaiDate(isoDate?: string | null): string {
   return `${d} ${THAI_MONTHS_SHORT[m - 1] || ''} ${String(thaiYear).padStart(2, '0')}`;
 }
 
-export function createId(prefix = 'ks'): string {
+export function createId(_prefix = 'ks'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}_${crypto.randomUUID().slice(0, 12)}`;
+    return crypto.randomUUID();
   }
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  // RFC4122 v4 fallback for environments without crypto.randomUUID
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 export function generateSku(prefix = 'SKU'): string {

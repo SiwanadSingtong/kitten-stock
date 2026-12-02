@@ -378,3 +378,28 @@ begin
   );
 end;
 $$;
+
+-- 8. เปิด Supabase Realtime Publication สำหรับทุกตารางหลัก
+do $$
+declare
+  t text;
+  tables text[] := array[
+    'inventories',
+    'inventory_members',
+    'categories',
+    'warehouses',
+    'suppliers',
+    'products',
+    'stock_movements',
+    'stock_counts'
+  ];
+begin
+  foreach t in array tables loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception
+      when duplicate_object then null;
+      when undefined_object then null;
+    end;
+  end loop;
+end $$;

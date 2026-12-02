@@ -1,4 +1,4 @@
-import { getTodayDateString } from '@/lib/format';
+import { createId, getTodayDateString } from '@/lib/format';
 import { getDefaultPermissionsForRole } from '@/lib/permissions';
 import type { InventoryStoreData } from '@/types/inventory';
 
@@ -20,7 +20,7 @@ export function createFreshMemberStore(
   currentUsername: string
 ): InventoryStoreData {
   const now = new Date().toISOString();
-  const invId = `inv_${currentUserId.slice(0, 8)}`;
+  const invId = createId('inv');
 
   return {
     inventories: [
@@ -40,7 +40,7 @@ export function createFreshMemberStore(
     ],
     members: [
       {
-        id: `mem_${currentUserId.slice(0, 8)}`,
+        id: createId('mem'),
         inventoryId: invId,
         userId: currentUserId,
         username: currentUsername,
