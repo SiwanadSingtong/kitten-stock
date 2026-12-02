@@ -5,6 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { ColorPicker } from '@/components/ui/ColorPicker';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
@@ -173,62 +174,82 @@ export const CategoriesView: React.FC = () => {
           </RoleGuard>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {categories.map((cat) => {
-            const badge = getCategoryBadgeProps(cat.color);
-            return (
-              <div key={cat.id} className="ks-card p-4 flex flex-col justify-between gap-3">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={badge.className} style={badge.style}>
-                      {cat.code}
-                    </span>
-                    <span className="text-[11px] font-mono-num text-(--text-muted)">
-                      {catCountMap.get(cat.id) || 0} SKU
-                    </span>
+        {categories.length === 0 ? (
+          <EmptyState
+            variant="empty"
+            title="ยังไม่มีหมวดหมู่สินค้าในคลังนี้"
+            description="สร้างหมวดหมู่เพื่อจัดกลุ่มสินค้าและดูสัดส่วนมูลค่าสต็อกได้ง่ายขึ้น"
+            action={
+              <RoleGuard action="manage_categories">
+                <button
+                  type="button"
+                  onClick={() => openCatModal()}
+                  className="ks-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus size={13} />
+                  เพิ่มหมวดหมู่แรก
+                </button>
+              </RoleGuard>
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {categories.map((cat) => {
+              const badge = getCategoryBadgeProps(cat.color);
+              return (
+                <div key={cat.id} className="ks-card p-4 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={badge.className} style={badge.style}>
+                        {cat.code}
+                      </span>
+                      <span className="text-[11px] font-mono-num text-(--text-muted)">
+                        {catCountMap.get(cat.id) || 0} SKU
+                      </span>
+                    </div>
+                    <div className="mt-2 font-semibold text-sm">{cat.name}</div>
+                    {cat.description && (
+                      <p className="mt-0.5 text-xs text-(--text-secondary)">{cat.description}</p>
+                    )}
                   </div>
-                  <div className="mt-2 font-semibold text-sm">{cat.name}</div>
-                  {cat.description && (
-                    <p className="mt-0.5 text-xs text-(--text-secondary)">{cat.description}</p>
-                  )}
-                </div>
 
-                <RoleGuard action="manage_categories">
-                  <div className="flex justify-end gap-1 pt-2 border-t border-(--border-hairline)">
-                    <Tooltip content="แก้ไขหมวดหมู่">
-                      <button
-                        type="button"
-                        onClick={() => openCatModal(cat)}
-                        className="ks-btn-ghost p-1.5"
-                        aria-label="แก้ไขหมวดหมู่"
-                      >
-                        <Pencil size={14} />
-                      </button>
-                    </Tooltip>
-                    <Tooltip content="ลบหมวดหมู่">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({
-                            id: cat.id,
-                            name: cat.name,
-                            entityLabel: 'หมวดหมู่',
-                            warning: 'สินค้าที่อยู่ในหมวดหมู่นี้จะถูกเปลี่ยนเป็นไม่ระบุหมวดหมู่',
-                            data: { kind: 'category' },
-                          })
-                        }
-                        className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
-                        aria-label="ลบหมวดหมู่"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </Tooltip>
-                  </div>
-                </RoleGuard>
-              </div>
-            );
-          })}
-        </div>
+                  <RoleGuard action="manage_categories">
+                    <div className="flex justify-end gap-1 pt-2 border-t border-(--border-hairline)">
+                      <Tooltip content="แก้ไขหมวดหมู่">
+                        <button
+                          type="button"
+                          onClick={() => openCatModal(cat)}
+                          className="ks-btn-ghost p-1.5"
+                          aria-label="แก้ไขหมวดหมู่"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="ลบหมวดหมู่">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              id: cat.id,
+                              name: cat.name,
+                              entityLabel: 'หมวดหมู่',
+                              warning: 'สินค้าที่อยู่ในหมวดหมู่นี้จะถูกเปลี่ยนเป็นไม่ระบุหมวดหมู่',
+                              data: { kind: 'category' },
+                            })
+                          }
+                          className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
+                          aria-label="ลบหมวดหมู่"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </Tooltip>
+                    </div>
+                  </RoleGuard>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Warehouses / Storage Zones Section */}
@@ -250,63 +271,83 @@ export const CategoriesView: React.FC = () => {
           </RoleGuard>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {warehouses.map((wh) => (
-            <div key={wh.id} className="ks-card p-4 flex flex-col justify-between gap-3">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-num text-xs font-semibold px-2 py-0.5 rounded bg-(--bg-active)">
-                    {wh.code}
-                  </span>
-                  <span className="text-[11px] font-mono-num text-(--text-muted)">
-                    {whStatsMap.skuSets.get(wh.id)?.size || 0} SKU ·{' '}
-                    {formatNumber(whStatsMap.qtyTotals.get(wh.id) || 0)} หน่วย
-                  </span>
-                </div>
-                <div className="mt-2 font-semibold text-sm flex items-center gap-2">
-                  {wh.name}
-                  {wh.isDefault && <span className="ks-badge ks-badge-info">ค่าเริ่มต้น</span>}
-                </div>
-                {wh.address && (
-                  <p className="mt-0.5 text-xs text-(--text-secondary)">{wh.address}</p>
-                )}
-              </div>
-
+        {warehouses.length === 0 ? (
+          <EmptyState
+            variant="empty"
+            title="ยังไม่มีจุดจัดเก็บสินค้าในคลังนี้"
+            description="เพิ่มจุดจัดเก็บหรือโซนวางสินค้า เพื่อแยกยอดสต็อกและโอนย้ายข้ามจุดได้"
+            action={
               <RoleGuard action="manage_categories">
-                <div className="flex justify-end gap-1 pt-2 border-t border-(--border-hairline)">
-                  <Tooltip content="แก้ไขจุดจัดเก็บ">
-                    <button
-                      type="button"
-                      onClick={() => openWhModal(wh)}
-                      className="ks-btn-ghost p-1.5"
-                      aria-label="แก้ไขจุดจัดเก็บ"
-                    >
-                      <Pencil size={14} />
-                    </button>
-                  </Tooltip>
-                  <Tooltip content="ลบจุดจัดเก็บ">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeleteTarget({
-                          id: wh.id,
-                          name: wh.name,
-                          entityLabel: 'จุดจัดเก็บ',
-                          warning: 'สินค้าที่อยู่ในจุดจัดเก็บนี้จะถูกเปลี่ยนเป็นไม่ระบุจุดจัดเก็บ',
-                          data: { kind: 'warehouse' },
-                        })
-                      }
-                      className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
-                      aria-label="ลบจุดจัดเก็บ"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </Tooltip>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => openWhModal()}
+                  className="ks-btn-secondary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus size={13} />
+                  เพิ่มจุดจัดเก็บแรก
+                </button>
               </RoleGuard>
-            </div>
-          ))}
-        </div>
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {warehouses.map((wh) => (
+              <div key={wh.id} className="ks-card p-4 flex flex-col justify-between gap-3">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-num text-xs font-semibold px-2 py-0.5 rounded bg-(--bg-active)">
+                      {wh.code}
+                    </span>
+                    <span className="text-[11px] font-mono-num text-(--text-muted)">
+                      {whStatsMap.skuSets.get(wh.id)?.size || 0} SKU ·{' '}
+                      {formatNumber(whStatsMap.qtyTotals.get(wh.id) || 0)} หน่วย
+                    </span>
+                  </div>
+                  <div className="mt-2 font-semibold text-sm flex items-center gap-2">
+                    {wh.name}
+                    {wh.isDefault && <span className="ks-badge ks-badge-info">ค่าเริ่มต้น</span>}
+                  </div>
+                  {wh.address && (
+                    <p className="mt-0.5 text-xs text-(--text-secondary)">{wh.address}</p>
+                  )}
+                </div>
+
+                <RoleGuard action="manage_categories">
+                  <div className="flex justify-end gap-1 pt-2 border-t border-(--border-hairline)">
+                    <Tooltip content="แก้ไขจุดจัดเก็บ">
+                      <button
+                        type="button"
+                        onClick={() => openWhModal(wh)}
+                        className="ks-btn-ghost p-1.5"
+                        aria-label="แก้ไขจุดจัดเก็บ"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    </Tooltip>
+                    <Tooltip content="ลบจุดจัดเก็บ">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            id: wh.id,
+                            name: wh.name,
+                            entityLabel: 'จุดจัดเก็บ',
+                            warning: 'สินค้าที่อยู่ในจุดจัดเก็บนี้จะถูกเปลี่ยนเป็นไม่ระบุจุดจัดเก็บ',
+                            data: { kind: 'warehouse' },
+                          })
+                        }
+                        className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
+                        aria-label="ลบจุดจัดเก็บ"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Tooltip>
+                  </div>
+                </RoleGuard>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Category Modal */}

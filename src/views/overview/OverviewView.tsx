@@ -16,6 +16,7 @@ import { motion } from 'motion/react';
 import Link from 'next/link';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { useInventory } from '@/context/InventoryContext';
@@ -296,10 +297,31 @@ export const OverviewView: React.FC = () => {
             </Link>
           </div>
 
-          {urgentProducts.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-(--border-hairline) p-8 text-center text-xs text-(--text-muted)">
-              สต็อกสินค้าทุกรายการอยู่ในเกณฑ์ปกติ ไม่มีรายการใกล้หมด
-            </div>
+          {stats.activeSkuCount === 0 ? (
+            <EmptyState
+              variant="empty"
+              compact
+              title="ยังไม่มีรายการสินค้าในคลังนี้"
+              description="เพิ่มสินค้าแรกเข้าคลังเพื่อเริ่มติดตามยอดคงเหลือและแจ้งเตือนสินค้าใกล้หมด"
+              action={
+                <RoleGuard action="manage_products">
+                  <Link
+                    href="/products"
+                    className="ks-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={13} />
+                    ไปเพิ่มสินค้า
+                  </Link>
+                </RoleGuard>
+              }
+            />
+          ) : urgentProducts.length === 0 ? (
+            <EmptyState
+              variant="healthy"
+              compact
+              title="สต็อกสินค้าทุกรายการอยู่ในเกณฑ์ปกติ"
+              description="ยังไม่มีรายการสินค้าที่ต่ำกว่าจุดสั่งซื้อขั้นต่ำในขณะนี้"
+            />
           ) : (
             <div className="divide-y divide-(--border-hairline)">
               {urgentProducts.map((item) => {
@@ -345,7 +367,16 @@ export const OverviewView: React.FC = () => {
           <div className="ks-card p-5 space-y-3.5">
             <h2 className="text-sm font-semibold">สัดส่วนมูลค่าตามหมวดหมู่</h2>
             {categoryBreakdown.length === 0 ? (
-              <p className="text-xs text-(--text-muted)">ยังไม่มีข้อมูลสินค้าในหมวดหมู่</p>
+              <EmptyState
+                variant="empty"
+                compact
+                title={
+                  stats.activeSkuCount === 0
+                    ? 'ยังไม่มีข้อมูลสินค้าในคลัง'
+                    : 'ยังไม่มีมูลค่าสต็อกในหมวดหมู่'
+                }
+                description="เมื่อมีสินค้าและยอดคงเหลือ ระบบจะคำนวณสัดส่วนมูลค่าให้อัตโนมัติ"
+              />
             ) : (
               <div className="space-y-3">
                 {categoryBreakdown.map((cat) => {
@@ -382,7 +413,12 @@ export const OverviewView: React.FC = () => {
               </Link>
             </div>
             {recentMovements.length === 0 ? (
-              <p className="text-xs text-(--text-muted)">ยังไม่มีประวัติความเคลื่อนไหว</p>
+              <EmptyState
+                variant="empty"
+                compact
+                title="ยังไม่มีประวัติความเคลื่อนไหวสต็อก"
+                description="รายการรับเข้า เบิกออก ปรับยอด และโอนย้ายล่าสุดจะแสดงที่นี่"
+              />
             ) : (
               <div className="divide-y divide-(--border-hairline)">
                 {recentMovements.map((mov) => {

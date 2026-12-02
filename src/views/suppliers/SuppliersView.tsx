@@ -4,6 +4,7 @@ import { Copy, Loader2, Pencil, Phone, Plus, Trash2, Truck } from 'lucide-react'
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
@@ -128,9 +129,40 @@ export const SuppliersView: React.FC = () => {
       />
 
       {suppliers.length === 0 ? (
-        <div className="ks-card p-10 text-center text-xs text-(--text-muted)">
-          ยังไม่มีข้อมูลซัพพลายเออร์ในคลังนี้
-        </div>
+        query.trim().length > 0 ? (
+          <EmptyState
+            variant="no-results"
+            title="ไม่พบซัพพลายเออร์ตามคำค้นหา"
+            description="ลองตรวจสอบตัวสะกด หรือล้างคำค้นหาเพื่อดูซัพพลายเออร์ทั้งหมด"
+            action={
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="ks-btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                ล้างคำค้นหา
+              </button>
+            }
+          />
+        ) : (
+          <EmptyState
+            variant="empty"
+            title="ยังไม่มีข้อมูลซัพพลายเออร์ในคลังนี้"
+            description="เพิ่มข้อมูลร้านค้าหรือผู้จัดจำหน่าย เพื่อผูกกับสินค้าและออกรายการสั่งเติมของได้รวดเร็ว"
+            action={
+              <RoleGuard action="manage_suppliers">
+                <button
+                  type="button"
+                  onClick={() => openModal()}
+                  className="ks-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus size={14} />
+                  เพิ่มซัพพลายเออร์แรก
+                </button>
+              </RoleGuard>
+            }
+          />
+        )
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {suppliers.map((sup) => {

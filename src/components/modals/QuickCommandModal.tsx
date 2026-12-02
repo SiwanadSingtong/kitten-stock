@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useState } from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { useInventory } from '@/context/InventoryContext';
 import { formatNumber, getProductStockHealth, STOCK_HEALTH_META } from '@/lib/format';
@@ -133,6 +134,15 @@ export const QuickCommandModal: React.FC<QuickCommandModalProps> = ({ open, onCl
               );
             })}
           </div>
+        )}
+
+        {query.trim().length > 0 && matchedProducts.length === 0 && matchedRoutes.length === 0 && (
+          <EmptyState
+            variant="no-results"
+            compact
+            title={`ไม่พบสินค้าหรือหน้าจอที่ตรงกับ "${query.trim()}"`}
+            description="ลองค้นหาด้วยชื่อสินค้า, รหัส SKU, บาร์โค้ด หรือชื่อเมนูอื่น"
+          />
         )}
 
         {matchedRoutes.length > 0 && (

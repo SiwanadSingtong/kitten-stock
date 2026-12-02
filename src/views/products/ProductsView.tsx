@@ -16,6 +16,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
@@ -362,14 +363,46 @@ export const ProductsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Empty State */}
+      {/* Empty / No-Results State */}
       {items.length === 0 ? (
-        <div className="ks-card p-10 text-center space-y-2">
-          <p className="text-sm font-medium">ไม่พบรายการสินค้าตามเงื่อนไขที่เลือก</p>
-          <p className="text-xs text-(--text-muted)">
-            ลองล้างคำค้นหา หรือกดปุ่ม &quot;เพิ่มสินค้า&quot; เพื่อสร้าง SKU ใหม่ในคลังนี้
-          </p>
-        </div>
+        query.trim().length > 0 || filterStatus !== 'all' || filterCat !== 'all' ? (
+          <EmptyState
+            variant="no-results"
+            title="ไม่พบรายการสินค้าตามเงื่อนไขที่ค้นหา"
+            description="ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองสถานะและหมวดหมู่เพื่อดูสินค้าทั้งหมด"
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setFilterStatus('all');
+                  setFilterCat('all');
+                }}
+                className="ks-btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                ล้างตัวกรองทั้งหมด
+              </button>
+            }
+          />
+        ) : (
+          <EmptyState
+            variant="empty"
+            title="ยังไม่มีรายการสินค้าในคลังนี้"
+            description="เริ่มต้นเพิ่มสินค้าชิ้นแรกเข้าคลัง เพื่อจัดการ SKU และติดตามยอดคงเหลือ"
+            action={
+              canManage ? (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="ks-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus size={14} />
+                  เพิ่มสินค้าแรก
+                </button>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <>
           {/* Desktop Table View */}

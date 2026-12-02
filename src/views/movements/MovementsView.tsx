@@ -5,6 +5,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
@@ -257,9 +258,45 @@ export const MovementsView: React.FC = () => {
       </div>
 
       {items.length === 0 ? (
-        <div className="ks-card p-10 text-center text-xs text-(--text-muted)">
-          ไม่พบประวัติความเคลื่อนไหวตามเงื่อนไขที่เลือก
-        </div>
+        query.trim().length > 0 || filterType !== 'all' || Boolean(fromDate) || Boolean(toDate) ? (
+          <EmptyState
+            variant="no-results"
+            title="ไม่พบประวัติความเคลื่อนไหวตามเงื่อนไขที่ค้นหา"
+            description="ลองเปลี่ยนคำค้นหา ประเภทรายการ หรือช่วงวันที่เพื่อดูข้อมูลทั้งหมด"
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setFilterType('all');
+                  setFromDate('');
+                  setToDate('');
+                }}
+                className="ks-btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                ล้างตัวกรองทั้งหมด
+              </button>
+            }
+          />
+        ) : (
+          <EmptyState
+            variant="empty"
+            title="ยังไม่มีประวัติความเคลื่อนไหวสต็อก"
+            description="เมื่อมีการรับเข้า เบิกออก ปรับยอด หรือโอนย้ายสินค้า ประวัติทั้งหมดจะแสดงที่นี่"
+            action={
+              canAnyMovement && products.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="ks-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus size={14} />
+                  บันทึกรายการแรก
+                </button>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <>
           <DataTable

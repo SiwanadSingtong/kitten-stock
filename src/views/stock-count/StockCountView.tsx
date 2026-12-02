@@ -4,6 +4,7 @@ import { CheckCircle2, ClipboardCheck, Loader2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DatePicker } from '@/components/ui/DatePicker';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useInventory } from '@/context/InventoryContext';
 import { formatNumber, formatThaiDate, getTodayDateString } from '@/lib/format';
 import { useActionLoading } from '@/lib/useActionLoading';
@@ -191,59 +192,87 @@ export const StockCountView: React.FC = () => {
         </div>
       </div>
 
-      {/* Counting Table */}
-      <div className="ks-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-(--border-hairline) bg-(--bg-subtle) text-[11px] uppercase tracking-wider text-(--text-muted)">
-                <th className="py-2.5 px-4 font-semibold">สินค้า / SKU</th>
-                <th className="py-2.5 px-3 font-semibold text-right">
-                  {selectedWarehouse ? `ยอดในระบบ (${selectedWarehouse.code})` : 'ยอดรวมในระบบ'}
-                </th>
-                <th className="py-2.5 px-3 font-semibold text-right">ยอดนับจริง</th>
-                <th className="py-2.5 px-4 font-semibold text-right">ผลต่าง (Variance)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-(--border-hairline) text-sm">
-              {lines.map((line) => (
-                <tr key={line.productId} className="hover:bg-(--bg-subtle)">
-                  <td className="px-4 py-3">
-                    <div className="font-medium">{line.productName}</div>
-                    <div className="text-[11px] font-mono-num text-(--text-muted)">
-                      {line.sku}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono-num text-(--text-secondary)">
-                    {formatNumber(line.systemQty)} {line.unit}
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <input
-                      type="number"
-                      min={0}
-                      value={countedMap[line.productId] ?? String(line.systemQty)}
-                      onChange={(e) =>
-                        setCountedMap((prev) => ({ ...prev, [line.productId]: e.target.value }))
-                      }
-                      aria-label={`ยอดนับจริงของ ${line.productName}`}
-                      className="ks-input font-mono-num text-right w-24 inline-block py-1.5"
-                    />
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono-num">
-                    {line.variance === 0 ? (
-                      <span className="ks-badge ks-badge-neutral">ตรงกัน</span>
-                    ) : line.variance > 0 ? (
-                      <span className="ks-badge ks-badge-positive">+{line.variance}</span>
-                    ) : (
-                      <span className="ks-badge ks-badge-danger">{line.variance}</span>
-                    )}
-                  </td>
+      {/* Counting Table / Empty State */}
+      {lines.length === 0 ? (
+        selectedWarehouseId !== 'all' ? (
+          <EmptyState
+            variant="no-results"
+            title="ไม่พบสินค้าในจุดจัดเก็บที่เลือก"
+            description='ลองเปลี่ยนเป็น "ทุกจุดจัดเก็บ" หรือรับสินค้าเข้าจุดจัดเก็บนี้ก่อนเริ่มตรวจนับ'
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedWarehouseId('all');
+                  setCountedMap({});
+                }}
+                className="ks-btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                แสดงทุกจุดจัดเก็บ
+              </button>
+            }
+          />
+        ) : (
+          <EmptyState
+            variant="empty"
+            title="ยังไม่มีรายการสินค้าสำหรับตรวจนับ"
+            description="เพิ่มสินค้าเข้าคลังก่อนเริ่มรอบการตรวจนับสต็อกจริง"
+          />
+        )
+      ) : (
+        <div className="ks-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-(--border-hairline) bg-(--bg-subtle) text-[11px] uppercase tracking-wider text-(--text-muted)">
+                  <th className="py-2.5 px-4 font-semibold">สินค้า / SKU</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">
+                    {selectedWarehouse ? `ยอดในระบบ (${selectedWarehouse.code})` : 'ยอดรวมในระบบ'}
+                  </th>
+                  <th className="py-2.5 px-3 font-semibold text-right">ยอดนับจริง</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">ผลต่าง (Variance)</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-(--border-hairline) text-sm">
+                {lines.map((line) => (
+                  <tr key={line.productId} className="hover:bg-(--bg-subtle)">
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{line.productName}</div>
+                      <div className="text-[11px] font-mono-num text-(--text-muted)">
+                        {line.sku}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono-num text-(--text-secondary)">
+                      {formatNumber(line.systemQty)} {line.unit}
+                    </td>
+                    <td className="px-3 py-3 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        value={countedMap[line.productId] ?? String(line.systemQty)}
+                        onChange={(e) =>
+                          setCountedMap((prev) => ({ ...prev, [line.productId]: e.target.value }))
+                        }
+                        aria-label={`ยอดนับจริงของ ${line.productName}`}
+                        className="ks-input font-mono-num text-right w-24 inline-block py-1.5"
+                      />
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono-num">
+                      {line.variance === 0 ? (
+                        <span className="ks-badge ks-badge-neutral">ตรงกัน</span>
+                      ) : line.variance > 0 ? (
+                        <span className="ks-badge ks-badge-positive">+{line.variance}</span>
+                      ) : (
+                        <span className="ks-badge ks-badge-danger">{line.variance}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Audit History */}
       {stockCounts.length > 0 && (
