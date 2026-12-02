@@ -112,6 +112,16 @@ export interface ProductItem {
   updatedAt: string;
 }
 
+export interface ProductWarehouseStock {
+  id: string;
+  inventoryId: string;
+  productId: string;
+  warehouseId: string;
+  stockQty: number;
+  binLocation?: string;
+  updatedAt: string;
+}
+
 export type MovementType = 'IN' | 'OUT' | 'ADJUST' | 'TRANSFER';
 
 export interface StockMovement {
@@ -160,6 +170,7 @@ export interface InventoryStoreData {
   warehouses: WarehouseLocation[];
   suppliers: SupplierItem[];
   products: ProductItem[];
+  warehouseStocks: ProductWarehouseStock[];
   movements: StockMovement[];
   stockCounts: StockCountRecord[];
 }

@@ -9,8 +9,16 @@ import { formatNumber, formatThaiDate, getTodayDateString } from '@/lib/format';
 import { useActionLoading } from '@/lib/useActionLoading';
 
 export const StockCountView: React.FC = () => {
-  const { activeInventory, products, warehouses, stockCounts, commitStockCount, showToast } =
-    useInventory();
+  const {
+    activeInventory,
+    products,
+    warehouses,
+    warehouseStocks,
+    getProductWarehouseStock,
+    stockCounts,
+    commitStockCount,
+    showToast,
+  } = useInventory();
 
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('all');
   const [countDate, setCountDate] = useState<string>(getTodayDateString());
@@ -18,30 +26,42 @@ export const StockCountView: React.FC = () => {
   const [countedMap, setCountedMap] = useState<Record<string, string>>({});
   const commitAction = useActionLoading();
 
+  const selectedWarehouse = useMemo(
+    () => warehouses.find((w) => w.id === selectedWarehouseId),
+    [warehouses, selectedWarehouseId]
+  );
+
   const targetProducts = useMemo(() => {
     return products.filter((p) => {
       if (p.status === 'archived') return false;
-      if (selectedWarehouseId !== 'all' && p.warehouseId !== selectedWarehouseId) return false;
-      return true;
+      if (selectedWarehouseId === 'all') return true;
+      const hasStockRow = warehouseStocks.some(
+        (ws) => ws.productId === p.id && ws.warehouseId === selectedWarehouseId
+      );
+      return hasStockRow || p.warehouseId === selectedWarehouseId;
     });
-  }, [products, selectedWarehouseId]);
+  }, [products, selectedWarehouseId, warehouseStocks]);
 
   const lines = useMemo(() => {
     return targetProducts.map((p) => {
+      const systemQty =
+        selectedWarehouseId === 'all'
+          ? p.stockQty
+          : getProductWarehouseStock(p.id, selectedWarehouseId);
       const raw = countedMap[p.id];
-      const parsed = raw === undefined || raw.trim() === '' ? p.stockQty : Number(raw);
-      const countedQty = Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : p.stockQty;
+      const parsed = raw === undefined || raw.trim() === '' ? systemQty : Number(raw);
+      const countedQty = Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : systemQty;
       return {
         productId: p.id,
         sku: p.sku,
         productName: p.name,
         unit: p.unit,
-        systemQty: p.stockQty,
+        systemQty,
         countedQty,
-        variance: countedQty - p.stockQty,
+        variance: countedQty - systemQty,
       };
     });
-  }, [targetProducts, countedMap]);
+  }, [targetProducts, countedMap, selectedWarehouseId, getProductWarehouseStock]);
 
   const changedCount = lines.filter((l) => l.variance !== 0).length;
   const totalVariance = lines.reduce((acc, l) => acc + l.variance, 0);
@@ -109,10 +129,13 @@ export const StockCountView: React.FC = () => {
           </label>
           <select
             value={selectedWarehouseId}
-            onChange={(e) => setSelectedWarehouseId(e.target.value)}
+            onChange={(e) => {
+              setSelectedWarehouseId(e.target.value);
+              setCountedMap({});
+            }}
             className="ks-input text-xs sm:text-sm"
           >
-            <option value="all">ทุกจุดจัดเก็บ ({products.filter((p) => p.status !== 'archived').length} SKU)</option>
+            <option value="all">ทุกจุดจัดเก็บ — ยอดรวม ({products.filter((p) => p.status !== 'archived').length} SKU)</option>
             {warehouses.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name} ({w.code})
@@ -175,7 +198,9 @@ export const StockCountView: React.FC = () => {
             <thead>
               <tr className="border-b border-(--border-hairline) bg-(--bg-subtle) text-[11px] uppercase tracking-wider text-(--text-muted)">
                 <th className="py-2.5 px-4 font-semibold">สินค้า / SKU</th>
-                <th className="py-2.5 px-3 font-semibold text-right">ยอดในระบบ</th>
+                <th className="py-2.5 px-3 font-semibold text-right">
+                  {selectedWarehouse ? `ยอดในระบบ (${selectedWarehouse.code})` : 'ยอดรวมในระบบ'}
+                </th>
                 <th className="py-2.5 px-3 font-semibold text-right">ยอดนับจริง</th>
                 <th className="py-2.5 px-4 font-semibold text-right">ผลต่าง (Variance)</th>
               </tr>

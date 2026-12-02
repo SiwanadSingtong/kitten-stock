@@ -2,9 +2,11 @@
 
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Download,
   Loader2,
+  Lock,
   Pencil,
   Plus,
   Sparkles,
@@ -55,6 +57,8 @@ export const ProductsView: React.FC = () => {
     categories,
     warehouses,
     suppliers,
+    getProductWarehouseStock,
+    getProductStockBreakdown,
     saveProduct,
     deleteProduct,
     saveCategory,
@@ -80,6 +84,10 @@ export const ProductsView: React.FC = () => {
   const canViewCost = canPerformAction(currentMembership, 'view_cost_price');
   const canManageCategories = canPerformAction(currentMembership, 'manage_categories');
   const canManageSuppliers = canPerformAction(currentMembership, 'manage_suppliers');
+  const canStockIn = canPerformAction(currentMembership, 'stock_in');
+  const canStockOut = canPerformAction(currentMembership, 'stock_out');
+  const canStockAdjust = canPerformAction(currentMembership, 'stock_adjust');
+  const canAnyStockAction = canStockIn || canStockOut || canStockAdjust;
 
   // Product Form Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -100,10 +108,13 @@ export const ProductsView: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
-  // Quick IN/OUT Modal
-  const [quickAdjust, setQuickAdjust] = useState<{ product: ProductItem; type: 'IN' | 'OUT' } | null>(
-    null
-  );
+  // Quick IN/OUT/ADJUST Modal
+  const [quickAdjust, setQuickAdjust] = useState<{
+    product: ProductItem;
+    type: 'IN' | 'OUT' | 'ADJUST';
+  } | null>(null);
+  const [quickAdjustDir, setQuickAdjustDir] = useState<'increase' | 'decrease'>('increase');
+  const [quickWarehouseId, setQuickWarehouseId] = useState('');
   const [quickQty, setQuickQty] = useState('');
   const [quickNote, setQuickNote] = useState('');
 
@@ -113,9 +124,13 @@ export const ProductsView: React.FC = () => {
   const quickAction = useActionLoading();
   const deleteAction = useActionLoading();
 
-  const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT') => {
+  const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT' | 'ADJUST') => {
     setQuickQty('');
     setQuickNote('');
+    setQuickAdjustDir('increase');
+    setQuickWarehouseId(
+      product.warehouseId || warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || ''
+    );
     setQuickAdjust({ product, type });
   };
 
@@ -216,6 +231,8 @@ export const ProductsView: React.FC = () => {
         productId: quickAdjust.product.id,
         type: quickAdjust.type,
         quantity: qty,
+        adjustDirection: quickAdjust.type === 'ADJUST' ? quickAdjustDir : undefined,
+        warehouseId: quickWarehouseId || undefined,
         note: quickNote || undefined,
         movementDate: getTodayDateString(),
       });
@@ -404,6 +421,17 @@ export const ProductsView: React.FC = () => {
                       <div className="text-[11px] text-(--text-muted)">
                         ขั้นต่ำ {formatNumber(item.minStock)}
                       </div>
+                      {(() => {
+                        const breakdown = getProductStockBreakdown(item.id).filter(
+                          (b) => b.stockQty !== 0
+                        );
+                        if (breakdown.length <= 1) return null;
+                        return (
+                          <div className="mt-0.5 text-[10px] text-(--text-muted)">
+                            {breakdown.map((b) => `${b.warehouseCode}: ${formatNumber(b.stockQty)}`).join(' · ')}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-3 text-right font-mono-num">
                       <div className="font-medium">{formatCurrency(item.sellingPrice)}</div>
@@ -520,6 +548,17 @@ export const ProductsView: React.FC = () => {
                         ขาย {formatCurrency(item.sellingPrice)}
                         {canViewCost ? ` · ทุน ${formatCurrency(item.costPrice)}` : ''}
                       </div>
+                      {(() => {
+                        const breakdown = getProductStockBreakdown(item.id).filter(
+                          (b) => b.stockQty !== 0
+                        );
+                        if (breakdown.length <= 1) return null;
+                        return (
+                          <div className="mt-1 text-[10px] text-(--text-muted)">
+                            {breakdown.map((b) => `${b.warehouseCode}: ${formatNumber(b.stockQty)}`).join(' · ')}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -732,16 +771,45 @@ export const ProductsView: React.FC = () => {
                 <FieldError message={fieldErrors.sellingPrice} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  {editing ? 'ยอดคงเหลือ' : 'ยอดตั้งต้น'}
+                <label className="flex items-center justify-between gap-1 text-xs font-medium text-(--text-secondary) mb-1">
+                  <span className="inline-flex items-center gap-1">
+                    {editing ? 'ยอดคงเหลือ' : 'ยอดตั้งต้น'}
+                    {editing && <Lock size={11} className="text-(--text-muted)" />}
+                  </span>
+                  {editing && canAnyStockAction && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = editing;
+                        setModalOpen(false);
+                        openQuickAdjust(
+                          target,
+                          canStockAdjust ? 'ADJUST' : canStockIn ? 'IN' : 'OUT'
+                        );
+                      }}
+                      className="text-[11px] font-medium text-(--pastel-slate-text) hover:underline inline-flex items-center gap-0.5"
+                    >
+                      <ArrowLeftRight size={10} />
+                      ปรับยอดสต็อก
+                    </button>
+                  )}
                 </label>
-                <input
-                  type="number"
-                  value={stockQty}
-                  onChange={(e) => setStockQty(e.target.value)}
-                  placeholder="0"
-                  className="ks-input font-mono-num"
-                />
+                {editing ? (
+                  <Tooltip content="ไม่สามารถแก้ยอดคงเหลือโดยตรงได้ เพื่อรักษาความถูกต้องของบัญชีสต็อก กรุณาใช้ปุ่มปรับยอดสต็อก">
+                    <div className="ks-input font-mono-num bg-(--bg-subtle) text-(--text-secondary) cursor-not-allowed flex items-center justify-between">
+                      <span>{formatNumber(editing.stockQty)}</span>
+                      <span className="text-[11px] text-(--text-muted)">{editing.unit}</span>
+                    </div>
+                  </Tooltip>
+                ) : (
+                  <input
+                    type="number"
+                    value={stockQty}
+                    onChange={(e) => setStockQty(e.target.value)}
+                    placeholder="0"
+                    className="ks-input font-mono-num"
+                  />
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-(--text-secondary) mb-1">
@@ -837,18 +905,77 @@ export const ProductsView: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Quick IN / OUT Modal */}
+      {/* Quick IN / OUT / ADJUST Modal */}
       <Modal
         open={Boolean(quickAdjust)}
         onClose={() => setQuickAdjust(null)}
-        title={quickAdjust?.type === 'IN' ? 'รับสินค้าเข้าด่วน (+IN)' : 'เบิก/ขายสินค้าออกด่วน (-OUT)'}
+        title={
+          quickAdjust?.type === 'IN'
+            ? 'รับสินค้าเข้าด่วน (+IN)'
+            : quickAdjust?.type === 'OUT'
+            ? 'เบิก/ขายสินค้าออกด่วน (-OUT)'
+            : 'ปรับยอดสต็อกด่วน (ADJUST)'
+        }
         subtitle={
           quickAdjust
-            ? `${quickAdjust.product.sku} · ${quickAdjust.product.name} (คงเหลือ ${quickAdjust.product.stockQty} ${quickAdjust.product.unit})`
+            ? `${quickAdjust.product.sku} · ${quickAdjust.product.name} (คงเหลือรวม ${quickAdjust.product.stockQty} ${quickAdjust.product.unit})`
             : undefined
         }
       >
         <form onSubmit={handleQuickAdjust} className="space-y-4">
+          {quickAdjust?.type === 'ADJUST' && (
+            <div>
+              <FormLabel required>ทิศทางการปรับยอด</FormLabel>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setQuickAdjustDir('increase')}
+                  className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
+                    quickAdjustDir === 'increase'
+                      ? 'border-(--text-primary) bg-(--text-primary) text-(--text-inverse)'
+                      : 'border-(--border-hairline) bg-(--bg-subtle) text-(--text-secondary)'
+                  }`}
+                >
+                  ปรับเพิ่ม (+)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickAdjustDir('decrease')}
+                  className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
+                    quickAdjustDir === 'decrease'
+                      ? 'border-(--text-primary) bg-(--text-primary) text-(--text-inverse)'
+                      : 'border-(--border-hairline) bg-(--bg-subtle) text-(--text-secondary)'
+                  }`}
+                >
+                  ปรับลด (-)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {warehouses.length > 0 && quickAdjust && (
+            <div>
+              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
+                จุดจัดเก็บ
+              </label>
+              <select
+                value={quickWarehouseId}
+                onChange={(e) => setQuickWarehouseId(e.target.value)}
+                className="ks-input text-xs sm:text-sm"
+              >
+                <option value="">— ไม่ระบุจุดจัดเก็บ —</option>
+                {warehouses.map((w) => {
+                  const whQty = getProductWarehouseStock(quickAdjust.product.id, w.id);
+                  return (
+                    <option key={w.id} value={w.id}>
+                      {w.name} ({w.code}) — คงเหลือ {formatNumber(whQty)} {quickAdjust.product.unit}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+
           <div>
             <FormLabel required>จำนวน ({quickAdjust?.product.unit})</FormLabel>
             <input
@@ -860,7 +987,9 @@ export const ProductsView: React.FC = () => {
               placeholder={
                 quickAdjust?.type === 'IN'
                   ? `ระบุจำนวนที่รับเข้า (${quickAdjust?.product.unit})`
-                  : `ระบุจำนวนที่เบิกออก (${quickAdjust?.product.unit})`
+                  : quickAdjust?.type === 'OUT'
+                  ? `ระบุจำนวนที่เบิกออก (${quickAdjust?.product.unit})`
+                  : `ระบุจำนวนที่ต้องการปรับ (${quickAdjust?.product.unit})`
               }
               className="ks-input font-mono-num"
             />

@@ -11,6 +11,7 @@ import type {
   MovementType,
   PermissionMap,
   ProductItem,
+  ProductWarehouseStock,
   StockCountLine,
   StockCountRecord,
   StockMovement,
@@ -42,6 +43,15 @@ export interface InventoryContextValue {
   warehouses: WarehouseLocation[];
   suppliers: SupplierItem[];
   products: ProductItem[];
+  warehouseStocks: ProductWarehouseStock[];
+  getProductWarehouseStock: (productId: string, warehouseId: string) => number;
+  getProductStockBreakdown: (productId: string) => Array<{
+    warehouseId: string;
+    warehouseName: string;
+    warehouseCode: string;
+    stockQty: number;
+    binLocation?: string;
+  }>;
   movements: StockMovement[];
   stockCounts: StockCountRecord[];
 

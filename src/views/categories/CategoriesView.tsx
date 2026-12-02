@@ -10,7 +10,7 @@ import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
-import { getCategoryBadgeProps } from '@/lib/format';
+import { formatNumber, getCategoryBadgeProps } from '@/lib/format';
 import { useActionLoading } from '@/lib/useActionLoading';
 import {
   categoryFormSchema,
@@ -25,6 +25,7 @@ export const CategoriesView: React.FC = () => {
     activeInventory,
     categories,
     warehouses,
+    warehouseStocks,
     products,
     saveCategory,
     deleteCategory,
@@ -66,13 +67,27 @@ export const CategoriesView: React.FC = () => {
     return map;
   }, [products]);
 
-  const whCountMap = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of products) {
-      if (p.warehouseId) map.set(p.warehouseId, (map.get(p.warehouseId) || 0) + 1);
+  const whStatsMap = useMemo(() => {
+    const skuSets = new Map<string, Set<string>>();
+    const qtyTotals = new Map<string, number>();
+    const productsWithLedger = new Set(warehouseStocks.map((ws) => ws.productId));
+
+    for (const ws of warehouseStocks) {
+      if (ws.stockQty !== 0) {
+        if (!skuSets.has(ws.warehouseId)) skuSets.set(ws.warehouseId, new Set());
+        skuSets.get(ws.warehouseId)!.add(ws.productId);
+        qtyTotals.set(ws.warehouseId, (qtyTotals.get(ws.warehouseId) || 0) + ws.stockQty);
+      }
     }
-    return map;
-  }, [products]);
+    for (const p of products) {
+      if (!productsWithLedger.has(p.id) && p.warehouseId && p.stockQty !== 0) {
+        if (!skuSets.has(p.warehouseId)) skuSets.set(p.warehouseId, new Set());
+        skuSets.get(p.warehouseId)!.add(p.id);
+        qtyTotals.set(p.warehouseId, (qtyTotals.get(p.warehouseId) || 0) + p.stockQty);
+      }
+    }
+    return { skuSets, qtyTotals };
+  }, [products, warehouseStocks]);
 
   const openCatModal = (item?: CategoryItem) => {
     setEditingCat(item || null);
@@ -244,7 +259,8 @@ export const CategoriesView: React.FC = () => {
                     {wh.code}
                   </span>
                   <span className="text-[11px] font-mono-num text-(--text-muted)">
-                    {whCountMap.get(wh.id) || 0} SKU
+                    {whStatsMap.skuSets.get(wh.id)?.size || 0} SKU ·{' '}
+                    {formatNumber(whStatsMap.qtyTotals.get(wh.id) || 0)} หน่วย
                   </span>
                 </div>
                 <div className="mt-2 font-semibold text-sm flex items-center gap-2">

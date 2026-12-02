@@ -39,6 +39,7 @@ export const MovementsView: React.FC = () => {
     currentMembership,
     products,
     warehouses,
+    getProductWarehouseStock,
     saveWarehouse,
     recordStockMovement,
     showToast,
@@ -74,6 +75,7 @@ export const MovementsView: React.FC = () => {
   const [type, setType] = useState<MovementType>('IN');
   const [quantity, setQuantity] = useState('1');
   const [adjustDirection, setAdjustDirection] = useState<'increase' | 'decrease'>('increase');
+  const [warehouseId, setWarehouseId] = useState('');
   const [toWarehouseId, setToWarehouseId] = useState('');
   const [unitCost, setUnitCost] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
@@ -84,20 +86,33 @@ export const MovementsView: React.FC = () => {
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const whMap = useMemo(() => new Map(warehouses.map((w) => [w.id, w])), [warehouses]);
 
+  const pickDefaultWarehouse = useCallback(
+    (prodId: string) => {
+      const prod = products.find((p) => p.id === prodId);
+      if (prod?.warehouseId) return prod.warehouseId;
+      return warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || '';
+    },
+    [products, warehouses]
+  );
+
   const openCreateModal = useCallback(() => {
     if (!canAnyMovement) return;
-    setProductId(products[0]?.id || '');
+    const firstProdId = products[0]?.id || '';
+    const defaultFromWh = pickDefaultWarehouse(firstProdId);
+    const defaultToWh = warehouses.find((w) => w.id !== defaultFromWh)?.id || '';
+    setProductId(firstProdId);
     setType(canIn ? 'IN' : canOut ? 'OUT' : 'ADJUST');
     setQuantity('1');
     setAdjustDirection('increase');
-    setToWarehouseId(warehouses[0]?.id || '');
+    setWarehouseId(defaultFromWh);
+    setToWarehouseId(defaultToWh);
     setUnitCost('');
     setReferenceNo('');
     setNote('');
     setMovementDate(getTodayDateString());
     setFieldErrors({});
     setModalOpen(true);
-  }, [canAnyMovement, canIn, canOut, products, warehouses]);
+  }, [canAnyMovement, canIn, canOut, pickDefaultWarehouse, products, warehouses]);
 
   useHotkeyN(!modalOpen && canAnyMovement, openCreateModal);
 
@@ -108,6 +123,7 @@ export const MovementsView: React.FC = () => {
       type,
       quantity: quantity.trim() === '' ? 0 : Number(quantity),
       adjustDirection,
+      warehouseId: warehouseId || undefined,
       toWarehouseId: type === 'TRANSFER' ? toWarehouseId : undefined,
       unitCost: unitCost.trim() !== '' ? Number(unitCost) : undefined,
       referenceNo: referenceNo || undefined,
@@ -118,6 +134,21 @@ export const MovementsView: React.FC = () => {
       setFieldErrors(res.fieldErrors);
       showToast(res.firstError);
       return;
+    }
+
+    if (type === 'TRANSFER') {
+      if (!warehouseId || !toWarehouseId) {
+        const err = 'กรุณาเลือกจุดจัดเก็บต้นทางและปลายทาง';
+        setFieldErrors({ toWarehouseId: err });
+        showToast(err);
+        return;
+      }
+      if (warehouseId === toWarehouseId) {
+        const err = 'จุดจัดเก็บต้นทางและปลายทางต้องไม่ซ้ำกัน';
+        setFieldErrors({ toWarehouseId: err });
+        showToast(err);
+        return;
+      }
     }
 
     await saveAction.run(() => {
@@ -244,6 +275,7 @@ export const MovementsView: React.FC = () => {
             {items.map((mov) => {
               const prod = productMap.get(mov.productId);
               const meta = MOVEMENT_TYPE_META[mov.type];
+              const srcWh = mov.warehouseId ? whMap.get(mov.warehouseId)?.name : undefined;
               const destWh = mov.toWarehouseId ? whMap.get(mov.toWarehouseId)?.name : undefined;
               return (
                 <tr key={mov.id} className="hover:bg-(--bg-subtle) transition-colors">
@@ -257,27 +289,40 @@ export const MovementsView: React.FC = () => {
                     <div className="font-medium text-sm">{prod?.name || 'สินค้าที่ถูกลบ'}</div>
                     <div className="text-[11px] text-(--text-muted) font-mono-num">
                       {prod?.sku || '-'}
-                      {destWh ? ` · โอนไป ${destWh}` : ''}
+                      {mov.type === 'TRANSFER' && destWh
+                        ? ` · ${srcWh || 'ไม่ระบุ'} → ${destWh}`
+                        : srcWh
+                        ? ` · ${srcWh}`
+                        : ''}
                     </div>
                   </td>
                   <td className="px-3 py-3 text-right font-mono-num font-semibold">
-                    <span
-                      className={
-                        mov.quantityChange > 0
-                          ? 'text-(--pastel-sage-text)'
-                          : mov.quantityChange < 0
-                          ? 'text-(--pastel-rose-text)'
-                          : 'text-(--text-secondary)'
-                      }
-                    >
-                      {mov.quantityChange > 0 ? `+${mov.quantityChange}` : mov.quantityChange}
-                    </span>
+                    {mov.type === 'TRANSFER' ? (
+                      <span className="text-(--pastel-slate-text)">
+                        ⇄ {formatNumber(Math.abs(mov.quantityChange))}
+                      </span>
+                    ) : (
+                      <span
+                        className={
+                          mov.quantityChange > 0
+                            ? 'text-(--pastel-sage-text)'
+                            : mov.quantityChange < 0
+                            ? 'text-(--pastel-rose-text)'
+                            : 'text-(--text-secondary)'
+                        }
+                      >
+                        {mov.quantityChange > 0 ? `+${mov.quantityChange}` : mov.quantityChange}
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-3 text-right font-mono-num text-xs text-(--text-secondary)">
                     {formatNumber(mov.beforeQty)} →{' '}
                     <span className="font-semibold text-(--text-primary)">
                       {formatNumber(mov.afterQty)}
                     </span>
+                    {mov.type === 'TRANSFER' && (
+                      <div className="text-[10px] text-(--text-muted)">ยอดต้นทาง</div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     <div className="font-mono-num text-(--text-primary)">
@@ -368,18 +413,90 @@ export const MovementsView: React.FC = () => {
               <FormLabel required>เลือกสินค้า</FormLabel>
               <select
                 value={productId}
-                onChange={(e) => setProductId(e.target.value)}
+                onChange={(e) => {
+                  const nextProdId = e.target.value;
+                  setProductId(nextProdId);
+                  const nextWh = pickDefaultWarehouse(nextProdId);
+                  setWarehouseId(nextWh);
+                  if (toWarehouseId === nextWh) {
+                    setToWarehouseId(warehouses.find((w) => w.id !== nextWh)?.id || '');
+                  }
+                }}
                 className="ks-input text-xs sm:text-sm"
               >
                 <option value="">— เลือกสินค้า —</option>
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
-                    [{p.sku}] {p.name} (คงเหลือ {p.stockQty} {p.unit})
+                    [{p.sku}] {p.name} (รวม {p.stockQty} {p.unit})
                   </option>
                 ))}
               </select>
               <FieldError message={fieldErrors.productId} />
             </div>
+
+            {warehouses.length > 0 && (
+              <div className={`grid grid-cols-1 ${type === 'TRANSFER' ? 'sm:grid-cols-2' : ''} gap-3`}>
+                <div>
+                  <FormLabel required={type === 'TRANSFER'}>
+                    {type === 'TRANSFER' ? 'จุดจัดเก็บต้นทาง' : 'จุดจัดเก็บ'}
+                  </FormLabel>
+                  <select
+                    value={warehouseId}
+                    onChange={(e) => {
+                      const nextFrom = e.target.value;
+                      setWarehouseId(nextFrom);
+                      if (type === 'TRANSFER' && toWarehouseId === nextFrom) {
+                        setToWarehouseId(warehouses.find((w) => w.id !== nextFrom)?.id || '');
+                      }
+                    }}
+                    className="ks-input text-xs sm:text-sm"
+                  >
+                    <option value="">— ไม่ระบุจุดจัดเก็บ —</option>
+                    {warehouses.map((w) => {
+                      const whQty = productId ? getProductWarehouseStock(productId, w.id) : 0;
+                      const prodUnit = productMap.get(productId)?.unit || '';
+                      return (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({w.code})
+                          {productId ? ` — คงเหลือ ${formatNumber(whQty)} ${prodUnit}` : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {type === 'TRANSFER' && (
+                  <div>
+                    <FormLabel required>จุดจัดเก็บปลายทาง</FormLabel>
+                    <QuickAddSelect
+                      value={toWarehouseId}
+                      onChange={setToWarehouseId}
+                      options={warehouses
+                        .filter((w) => w.id !== warehouseId)
+                        .map((w) => {
+                          const whQty = productId ? getProductWarehouseStock(productId, w.id) : 0;
+                          const prodUnit = productMap.get(productId)?.unit || '';
+                          return {
+                            value: w.id,
+                            label: `${w.name} (${w.code})${productId ? ` — มี ${formatNumber(whQty)} ${prodUnit}` : ''}`,
+                          };
+                        })}
+                      placeholder="— เลือกจุดจัดเก็บปลายทาง —"
+                      quickAddLabel="＋ เพิ่มจุดจัดเก็บด่วน..."
+                      quickAddPlaceholder="ชื่อจุดจัดเก็บใหม่..."
+                      canQuickAdd={canPerformAction(currentMembership, 'manage_categories')}
+                      onQuickAdd={(quickName) =>
+                        saveWarehouse({
+                          name: quickName,
+                          code: `WH-${Math.floor(10 + Math.random() * 90)}`,
+                        })
+                      }
+                    />
+                    <FieldError message={fieldErrors.toWarehouseId} />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Section 2: Quantity & Date */}
@@ -421,29 +538,6 @@ export const MovementsView: React.FC = () => {
                   <option value="increase">ปรับเพิ่ม (+)</option>
                   <option value="decrease">ปรับลด (-)</option>
                 </select>
-              </div>
-            )}
-
-            {type === 'TRANSFER' && (
-              <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  ย้ายไปยังจุดจัดเก็บ
-                </label>
-                <QuickAddSelect
-                  value={toWarehouseId}
-                  onChange={setToWarehouseId}
-                  options={warehouses.map((w) => ({ value: w.id, label: `${w.name} (${w.code})` }))}
-                  placeholder="— เลือกจุดจัดเก็บปลายทาง —"
-                  quickAddLabel="＋ เพิ่มจุดจัดเก็บด่วน..."
-                  quickAddPlaceholder="ชื่อจุดจัดเก็บใหม่..."
-                  canQuickAdd={canPerformAction(currentMembership, 'manage_categories')}
-                  onQuickAdd={(quickName) =>
-                    saveWarehouse({
-                      name: quickName,
-                      code: `WH-${Math.floor(10 + Math.random() * 90)}`,
-                    })
-                  }
-                />
               </div>
             )}
           </div>

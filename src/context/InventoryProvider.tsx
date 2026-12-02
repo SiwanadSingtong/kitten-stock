@@ -44,6 +44,7 @@ import type {
   InventoryStoreData,
   InventoryWorkspace,
   ProductItem,
+  ProductWarehouseStock,
   StockMovement,
   SyncStatus,
 } from '@/types/inventory';
@@ -65,6 +66,62 @@ function mapSupabaseUser(user: User): AuthUserInfo {
   };
 }
 
+function normalizeStoreData(parsed: InventoryStoreData): InventoryStoreData {
+  if (Array.isArray(parsed.warehouseStocks)) return parsed;
+  const derived: ProductWarehouseStock[] = (parsed.products || [])
+    .filter((p) => Boolean(p.warehouseId))
+    .map((p) => ({
+      id: createId('pws'),
+      inventoryId: p.inventoryId,
+      productId: p.id,
+      warehouseId: p.warehouseId!,
+      stockQty: p.stockQty,
+      binLocation: p.binLocation,
+      updatedAt: p.updatedAt,
+    }));
+  return { ...parsed, warehouseStocks: derived };
+}
+
+function upsertWarehouseStockRow(
+  list: ProductWarehouseStock[],
+  entry: {
+    inventoryId: string;
+    productId: string;
+    warehouseId: string;
+    stockQty: number;
+    binLocation?: string;
+    updatedAt: string;
+  }
+): ProductWarehouseStock[] {
+  const idx = list.findIndex(
+    (row) => row.productId === entry.productId && row.warehouseId === entry.warehouseId
+  );
+  if (idx >= 0) {
+    return list.map((row, i) =>
+      i === idx
+        ? {
+            ...row,
+            stockQty: entry.stockQty,
+            binLocation: entry.binLocation ?? row.binLocation,
+            updatedAt: entry.updatedAt,
+          }
+        : row
+    );
+  }
+  return [
+    ...list,
+    {
+      id: createId('pws'),
+      inventoryId: entry.inventoryId,
+      productId: entry.productId,
+      warehouseId: entry.warehouseId,
+      stockQty: entry.stockQty,
+      binLocation: entry.binLocation,
+      updatedAt: entry.updatedAt,
+    },
+  ];
+}
+
 function loadCachedUserStore(user: AuthUserInfo): InventoryStoreData {
   if (typeof window === 'undefined') return createEmptyInventoryStore();
   const key = getStorageKeyForUser(user.id);
@@ -75,7 +132,7 @@ function loadCachedUserStore(user: AuthUserInfo): InventoryStoreData {
     if (!parsed || !Array.isArray(parsed.inventories) || parsed.inventories.length === 0) {
       return createFreshMemberStore(user.id, user.username);
     }
-    return parsed;
+    return normalizeStoreData(parsed);
   } catch {
     return createFreshMemberStore(user.id, user.username);
   }
@@ -348,6 +405,65 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     () => store.products.filter((p) => p.inventoryId === effectiveInventoryId),
     [store.products, effectiveInventoryId]
   );
+  const warehouseStocks = useMemo(
+    () => (store.warehouseStocks || []).filter((ws) => ws.inventoryId === effectiveInventoryId),
+    [store.warehouseStocks, effectiveInventoryId]
+  );
+
+  const getProductWarehouseStock = useCallback(
+    (productId: string, warehouseId: string): number => {
+      if (!warehouseId) return 0;
+      const direct = warehouseStocks.find(
+        (ws) => ws.productId === productId && ws.warehouseId === warehouseId
+      );
+      if (direct) return direct.stockQty;
+      const hasAnyRows = warehouseStocks.some((ws) => ws.productId === productId);
+      if (!hasAnyRows) {
+        const prod = products.find((p) => p.id === productId);
+        if (prod && prod.warehouseId === warehouseId) return prod.stockQty;
+      }
+      return 0;
+    },
+    [products, warehouseStocks]
+  );
+
+  const getProductStockBreakdown = useCallback(
+    (productId: string) => {
+      const whMap = new Map(warehouses.map((w) => [w.id, w]));
+      const rows = warehouseStocks.filter((ws) => ws.productId === productId);
+      if (rows.length > 0) {
+        return rows
+          .filter((r) => whMap.has(r.warehouseId))
+          .map((r) => {
+            const wh = whMap.get(r.warehouseId)!;
+            return {
+              warehouseId: r.warehouseId,
+              warehouseName: wh.name,
+              warehouseCode: wh.code,
+              stockQty: r.stockQty,
+              binLocation: r.binLocation,
+            };
+          })
+          .sort((a, b) => b.stockQty - a.stockQty);
+      }
+      const prod = products.find((p) => p.id === productId);
+      if (prod?.warehouseId && whMap.has(prod.warehouseId)) {
+        const wh = whMap.get(prod.warehouseId)!;
+        return [
+          {
+            warehouseId: prod.warehouseId,
+            warehouseName: wh.name,
+            warehouseCode: wh.code,
+            stockQty: prod.stockQty,
+            binLocation: prod.binLocation,
+          },
+        ];
+      }
+      return [];
+    },
+    [products, warehouseStocks, warehouses]
+  );
+
   const movements = useMemo(
     () =>
       store.movements
@@ -455,6 +571,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         warehouses: prev.warehouses.filter((w) => w.inventoryId !== inventoryId),
         suppliers: prev.suppliers.filter((s) => s.inventoryId !== inventoryId),
         products: prev.products.filter((p) => p.inventoryId !== inventoryId),
+        warehouseStocks: (prev.warehouseStocks || []).filter((ws) => ws.inventoryId !== inventoryId),
         movements: prev.movements.filter((m) => m.inventoryId !== inventoryId),
         stockCounts: prev.stockCounts.filter((sc) => sc.inventoryId !== inventoryId),
       }));
@@ -558,6 +675,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const now = new Date().toISOString();
       if (input.id) {
         const existing = products.find((p) => p.id === input.id);
+        // Stock Integrity Lock: ไม่อนุญาตให้แก้ไข stockQty ตรงๆ จากหน้าแก้ไขสินค้า ต้องผ่าน stock_movements เท่านั้น
+        const lockedStockQty = existing ? existing.stockQty : input.stockQty;
         const updatedProduct: ProductItem = {
           ...(existing || {
             id: input.id,
@@ -567,12 +686,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             unit: input.unit,
             costPrice: input.costPrice,
             sellingPrice: input.sellingPrice,
-            stockQty: input.stockQty,
+            stockQty: lockedStockQty,
             minStock: input.minStock,
             status: input.status,
             updatedAt: now,
           }),
           ...input,
+          stockQty: lockedStockQty,
           id: input.id,
           sku: cleanSku,
           inventoryId: effectiveInventoryId,
@@ -616,11 +736,25 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             }
           : null;
 
-      commitStore((prev) => ({
-        ...prev,
-        products: [newProduct, ...prev.products],
-        movements: openingMovement ? [openingMovement, ...prev.movements] : prev.movements,
-      }));
+      commitStore((prev) => {
+        let nextWarehouseStocks = prev.warehouseStocks || [];
+        if (input.warehouseId && input.stockQty > 0) {
+          nextWarehouseStocks = upsertWarehouseStockRow(nextWarehouseStocks, {
+            inventoryId: effectiveInventoryId,
+            productId: newId,
+            warehouseId: input.warehouseId,
+            stockQty: input.stockQty,
+            binLocation: input.binLocation,
+            updatedAt: now,
+          });
+        }
+        return {
+          ...prev,
+          products: [newProduct, ...prev.products],
+          warehouseStocks: nextWarehouseStocks,
+          movements: openingMovement ? [openingMovement, ...prev.movements] : prev.movements,
+        };
+      });
       runRemoteMutation(async () => {
         if (openingMovement) {
           const prodRes = await upsertProductInDb({ ...newProduct, stockQty: 0 });
@@ -640,6 +774,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       commitStore((prev) => ({
         ...prev,
         products: prev.products.filter((p) => p.id !== productId),
+        warehouseStocks: (prev.warehouseStocks || []).filter((ws) => ws.productId !== productId),
       }));
       runRemoteMutation(() => deleteProductInDb(productId));
       showToast('ลบรายการสินค้าแล้ว');
@@ -647,7 +782,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [commitStore, runRemoteMutation, showToast]
   );
 
-  // Stock Movement Recording
+  // Stock Movement Recording (True Multi-Warehouse Stock Ledger)
   const recordStockMovement: InventoryContextValue['recordStockMovement'] = useCallback(
     (input) => {
       if (!effectiveInventoryId || !activeInventory) {
@@ -655,6 +790,95 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       const product = products.find((p) => p.id === input.productId);
       if (!product) return { ok: false, error: 'ไม่พบสินค้าที่เลือก' };
+
+      const targetWhId = input.warehouseId || product.warehouseId;
+      const now = new Date().toISOString();
+
+      if (input.type === 'TRANSFER') {
+        const transferQty = Math.abs(input.quantity);
+        if (transferQty <= 0) {
+          return { ok: false, error: 'จำนวนที่โอนย้ายต้องมากกว่า 0' };
+        }
+        if (!targetWhId || !input.toWarehouseId) {
+          return { ok: false, error: 'กรุณาระบุจุดจัดเก็บต้นทางและปลายทาง' };
+        }
+        if (targetWhId === input.toWarehouseId) {
+          return { ok: false, error: 'จุดจัดเก็บต้นทางและปลายทางต้องไม่ซ้ำกัน' };
+        }
+
+        const fromBefore = getProductWarehouseStock(product.id, targetWhId);
+        const fromAfter = fromBefore - transferQty;
+        if (!activeInventory.allowNegativeStock && fromAfter < 0) {
+          return {
+            ok: false,
+            error: `สต็อกในจุดจัดเก็บต้นทางไม่เพียงพอ (คงเหลือ ${fromBefore} ${product.unit})`,
+          };
+        }
+        const toBefore = getProductWarehouseStock(product.id, input.toWarehouseId);
+        const toAfter = toBefore + transferQty;
+
+        const newMov: StockMovement = {
+          id: createId('mov'),
+          inventoryId: effectiveInventoryId,
+          productId: product.id,
+          warehouseId: targetWhId,
+          toWarehouseId: input.toWarehouseId,
+          type: 'TRANSFER',
+          quantityChange: transferQty,
+          beforeQty: fromBefore,
+          afterQty: fromAfter,
+          unitCost: input.unitCost ?? product.costPrice,
+          referenceNo: input.referenceNo?.trim() || undefined,
+          note: input.note?.trim() || undefined,
+          movementDate: input.movementDate || getTodayDateString(),
+          createdBy: currentUsername,
+          createdAt: now,
+        };
+
+        commitStore((prev) => {
+          let nextWs = prev.warehouseStocks || [];
+          const hasAnyRow = nextWs.some((ws) => ws.productId === product.id);
+          if (!hasAnyRow && product.warehouseId && product.stockQty !== 0) {
+            nextWs = upsertWarehouseStockRow(nextWs, {
+              inventoryId: effectiveInventoryId,
+              productId: product.id,
+              warehouseId: product.warehouseId,
+              stockQty: product.stockQty,
+              binLocation: product.binLocation,
+              updatedAt: now,
+            });
+          }
+          nextWs = upsertWarehouseStockRow(nextWs, {
+            inventoryId: effectiveInventoryId,
+            productId: product.id,
+            warehouseId: targetWhId,
+            stockQty: fromAfter,
+            updatedAt: now,
+          });
+          nextWs = upsertWarehouseStockRow(nextWs, {
+            inventoryId: effectiveInventoryId,
+            productId: product.id,
+            warehouseId: input.toWarehouseId!,
+            stockQty: toAfter,
+            updatedAt: now,
+          });
+          const totalAfter = nextWs
+            .filter((ws) => ws.productId === product.id)
+            .reduce((sum, ws) => sum + ws.stockQty, 0);
+
+          return {
+            ...prev,
+            warehouseStocks: nextWs,
+            products: prev.products.map((p) =>
+              p.id === product.id ? { ...p, stockQty: totalAfter, updatedAt: now } : p
+            ),
+            movements: [newMov, ...prev.movements],
+          };
+        });
+        runRemoteMutation(() => recordStockMovementInDb(newMov));
+        showToast(`โอนย้าย "${product.name}" จำนวน ${transferQty} ${product.unit} แล้ว`);
+        return { ok: true };
+      }
 
       let delta = 0;
       if (input.type === 'IN') delta = Math.abs(input.quantity);
@@ -664,31 +888,36 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           input.adjustDirection === 'decrease'
             ? -Math.abs(input.quantity)
             : Math.abs(input.quantity);
-      } else if (input.type === 'TRANSFER') {
-        delta = 0; // Transfer moves warehouse location without changing total warehouse stock
       }
 
-      const beforeQty = product.stockQty;
-      const afterQty = beforeQty + delta;
+      const beforeTotal = product.stockQty;
+      let afterTotal = beforeTotal + delta;
 
-      if (!activeInventory.allowNegativeStock && afterQty < 0) {
+      if (targetWhId) {
+        const whBefore = getProductWarehouseStock(product.id, targetWhId);
+        const whAfter = whBefore + delta;
+        if (!activeInventory.allowNegativeStock && whAfter < 0) {
+          return {
+            ok: false,
+            error: `สต็อกในจุดจัดเก็บที่เลือกไม่เพียงพอ (คงเหลือ ${whBefore} ${product.unit})`,
+          };
+        }
+      } else if (!activeInventory.allowNegativeStock && afterTotal < 0) {
         return {
           ok: false,
-          error: `สต็อกคงเหลือไม่เพียงพอ (คงเหลือ ${beforeQty} ${product.unit})`,
+          error: `สต็อกคงเหลือไม่เพียงพอ (คงเหลือ ${beforeTotal} ${product.unit})`,
         };
       }
 
-      const now = new Date().toISOString();
       const newMov: StockMovement = {
         id: createId('mov'),
         inventoryId: effectiveInventoryId,
         productId: product.id,
-        warehouseId: input.warehouseId || product.warehouseId,
-        toWarehouseId: input.type === 'TRANSFER' ? input.toWarehouseId : undefined,
+        warehouseId: targetWhId,
         type: input.type,
         quantityChange: delta,
-        beforeQty,
-        afterQty,
+        beforeQty: beforeTotal,
+        afterQty: afterTotal,
         unitCost: input.unitCost ?? product.costPrice,
         referenceNo: input.referenceNo?.trim() || undefined,
         note: input.note?.trim() || undefined,
@@ -697,33 +926,75 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         createdAt: now,
       };
 
-      commitStore((prev) => ({
-        ...prev,
-        products: prev.products.map((p) =>
-          p.id === product.id
-            ? {
-                ...p,
-                stockQty: afterQty,
-                warehouseId:
-                  input.type === 'TRANSFER' && input.toWarehouseId
-                    ? input.toWarehouseId
-                    : p.warehouseId,
-                costPrice:
-                  input.type === 'IN' && typeof input.unitCost === 'number' && input.unitCost > 0
-                    ? input.unitCost
-                    : p.costPrice,
-                updatedAt: now,
-              }
-            : p
-        ),
-        movements: [newMov, ...prev.movements],
-      }));
+      commitStore((prev) => {
+        let nextWs = prev.warehouseStocks || [];
+        let computedTotal = afterTotal;
+
+        if (targetWhId) {
+          const hasAnyRow = nextWs.some((ws) => ws.productId === product.id);
+          if (!hasAnyRow && product.warehouseId && product.stockQty !== 0) {
+            nextWs = upsertWarehouseStockRow(nextWs, {
+              inventoryId: effectiveInventoryId,
+              productId: product.id,
+              warehouseId: product.warehouseId,
+              stockQty: product.stockQty,
+              binLocation: product.binLocation,
+              updatedAt: now,
+            });
+          }
+          const existingRow = nextWs.find(
+            (ws) => ws.productId === product.id && ws.warehouseId === targetWhId
+          );
+          const whBefore = existingRow ? existingRow.stockQty : 0;
+          nextWs = upsertWarehouseStockRow(nextWs, {
+            inventoryId: effectiveInventoryId,
+            productId: product.id,
+            warehouseId: targetWhId,
+            stockQty: whBefore + delta,
+            updatedAt: now,
+          });
+          computedTotal = nextWs
+            .filter((ws) => ws.productId === product.id)
+            .reduce((sum, ws) => sum + ws.stockQty, 0);
+        }
+
+        return {
+          ...prev,
+          warehouseStocks: nextWs,
+          products: prev.products.map((p) =>
+            p.id === product.id
+              ? {
+                  ...p,
+                  stockQty: computedTotal,
+                  costPrice:
+                    input.type === 'IN' && typeof input.unitCost === 'number' && input.unitCost > 0
+                      ? input.unitCost
+                      : p.costPrice,
+                  updatedAt: now,
+                }
+              : p
+          ),
+          movements: [
+            { ...newMov, afterQty: computedTotal },
+            ...prev.movements,
+          ],
+        };
+      });
       runRemoteMutation(() => recordStockMovementInDb(newMov));
 
       showToast(`บันทึก ${input.type} สำหรับ "${product.name}" แล้ว`);
       return { ok: true };
     },
-    [activeInventory, commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation, showToast]
+    [
+      activeInventory,
+      commitStore,
+      currentUsername,
+      effectiveInventoryId,
+      getProductWarehouseStock,
+      products,
+      runRemoteMutation,
+      showToast,
+    ]
   );
 
   // Commit Stock Count Audit
@@ -746,38 +1017,87 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         createdAt: now,
       };
 
-      const adjustMovements: StockMovement[] = changedLines.map((line) => ({
-        id: createId('mov'),
-        inventoryId: effectiveInventoryId,
-        productId: line.productId,
-        warehouseId: input.warehouseId,
-        type: 'ADJUST',
-        quantityChange: line.variance,
-        beforeQty: line.systemQty,
-        afterQty: line.countedQty,
-        referenceNo: `AUDIT-${input.countDate}`,
-        note: input.note?.trim() || 'ปรับยอดจากการตรวจนับสต็อกจริง',
-        movementDate: input.countDate,
-        createdBy: currentUsername,
-        createdAt: now,
-      }));
+      const productMap = new Map(products.map((p) => [p.id, p]));
+      const adjustMovements: StockMovement[] = changedLines.map((line) => {
+        const prod = productMap.get(line.productId);
+        const targetWhId = input.warehouseId || prod?.warehouseId;
+        const beforeTotal = prod?.stockQty ?? line.systemQty;
+        return {
+          id: createId('mov'),
+          inventoryId: effectiveInventoryId,
+          productId: line.productId,
+          warehouseId: targetWhId,
+          type: 'ADJUST',
+          quantityChange: line.variance,
+          beforeQty: beforeTotal,
+          afterQty: beforeTotal + line.variance,
+          referenceNo: `AUDIT-${input.countDate}`,
+          note: input.note?.trim() || 'ปรับยอดจากการตรวจนับสต็อกจริง',
+          movementDate: input.countDate,
+          createdBy: currentUsername,
+          createdAt: now,
+        };
+      });
 
-      const countedMap = new Map(changedLines.map((l) => [l.productId, l.countedQty]));
+      commitStore((prev) => {
+        let nextWs = prev.warehouseStocks || [];
+        const updatedTotals = new Map<string, number>();
 
-      commitStore((prev) => ({
-        ...prev,
-        products: prev.products.map((p) =>
-          countedMap.has(p.id) ? { ...p, stockQty: countedMap.get(p.id)!, updatedAt: now } : p
-        ),
-        movements: [...adjustMovements, ...prev.movements],
-        stockCounts: [countRecord, ...prev.stockCounts],
-      }));
+        for (const line of changedLines) {
+          const prod = prev.products.find((p) => p.id === line.productId);
+          if (!prod) continue;
+          const targetWhId = input.warehouseId || prod.warehouseId;
+
+          if (targetWhId) {
+            const hasAnyRow = nextWs.some((ws) => ws.productId === prod.id);
+            if (!hasAnyRow && prod.warehouseId && prod.stockQty !== 0) {
+              nextWs = upsertWarehouseStockRow(nextWs, {
+                inventoryId: effectiveInventoryId,
+                productId: prod.id,
+                warehouseId: prod.warehouseId,
+                stockQty: prod.stockQty,
+                binLocation: prod.binLocation,
+                updatedAt: now,
+              });
+            }
+            const existingRow = nextWs.find(
+              (ws) => ws.productId === prod.id && ws.warehouseId === targetWhId
+            );
+            const nextQty = input.warehouseId
+              ? line.countedQty
+              : (existingRow ? existingRow.stockQty : 0) + line.variance;
+            nextWs = upsertWarehouseStockRow(nextWs, {
+              inventoryId: effectiveInventoryId,
+              productId: prod.id,
+              warehouseId: targetWhId,
+              stockQty: nextQty,
+              updatedAt: now,
+            });
+            const totalAfter = nextWs
+              .filter((ws) => ws.productId === prod.id)
+              .reduce((sum, ws) => sum + ws.stockQty, 0);
+            updatedTotals.set(prod.id, totalAfter);
+          } else {
+            updatedTotals.set(prod.id, line.countedQty);
+          }
+        }
+
+        return {
+          ...prev,
+          warehouseStocks: nextWs,
+          products: prev.products.map((p) =>
+            updatedTotals.has(p.id) ? { ...p, stockQty: updatedTotals.get(p.id)!, updatedAt: now } : p
+          ),
+          movements: [...adjustMovements, ...prev.movements],
+          stockCounts: [countRecord, ...prev.stockCounts],
+        };
+      });
       runRemoteMutation(() => commitStockCountInDb(countRecord, adjustMovements));
 
       showToast(`บันทึกการตรวจนับสต็อกเรียบร้อย (ปรับยอด ${changedLines.length} รายการ)`);
       return { ok: true, adjustedCount: changedLines.length };
     },
-    [commitStore, currentUsername, effectiveInventoryId, runRemoteMutation, showToast]
+    [commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation, showToast]
   );
 
   // Categories, Warehouses, Suppliers CRUD
@@ -836,13 +1156,29 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const deleteWarehouse = useCallback(
     (warehouseId: string) => {
-      commitStore((prev) => ({
-        ...prev,
-        warehouses: prev.warehouses.filter((w) => w.id !== warehouseId),
-        products: prev.products.map((p) =>
-          p.warehouseId === warehouseId ? { ...p, warehouseId: undefined } : p
-        ),
-      }));
+      commitStore((prev) => {
+        const nextWs = (prev.warehouseStocks || []).filter((ws) => ws.warehouseId !== warehouseId);
+        const affectedProductIds = new Set(
+          (prev.warehouseStocks || [])
+            .filter((ws) => ws.warehouseId === warehouseId)
+            .map((ws) => ws.productId)
+        );
+        return {
+          ...prev,
+          warehouses: prev.warehouses.filter((w) => w.id !== warehouseId),
+          warehouseStocks: nextWs,
+          products: prev.products.map((p) => {
+            const nextWhId = p.warehouseId === warehouseId ? undefined : p.warehouseId;
+            if (!affectedProductIds.has(p.id)) {
+              return nextWhId === p.warehouseId ? p : { ...p, warehouseId: nextWhId };
+            }
+            const recomputedQty = nextWs
+              .filter((ws) => ws.productId === p.id)
+              .reduce((sum, ws) => sum + ws.stockQty, 0);
+            return { ...p, warehouseId: nextWhId, stockQty: recomputedQty };
+          }),
+        };
+      });
       runRemoteMutation(() => deleteWarehouseInDb(warehouseId));
       showToast('ลบจุดจัดเก็บแล้ว');
     },
@@ -893,7 +1229,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!parsed || !Array.isArray(parsed.inventories) || !Array.isArray(parsed.products)) {
           return { ok: false, error: 'โครงสร้างไฟล์สำรองข้อมูลไม่ถูกต้อง' };
         }
-        commitStore(() => parsed);
+        commitStore(() => normalizeStoreData(parsed));
         if (parsed.inventories[0]) {
           setActiveInventoryId(parsed.inventories[0].id);
           localStorage.setItem(ACTIVE_INV_KEY, parsed.inventories[0].id);
@@ -996,6 +1332,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     warehouses,
     suppliers,
     products,
+    warehouseStocks,
+    getProductWarehouseStock,
+    getProductStockBreakdown,
     movements,
     stockCounts,
     createInventory,

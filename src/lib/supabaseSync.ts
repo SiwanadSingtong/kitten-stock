@@ -13,6 +13,7 @@ import type {
   PermissionMap,
   ProductItem,
   ProductStatus,
+  ProductWarehouseStock,
   StockCountLine,
   StockCountRecord,
   StockMovement,
@@ -113,6 +114,18 @@ function mapProductRow(r: DbRow): ProductItem {
     imageUrl: r.image_url ? String(r.image_url) : undefined,
     status: (r.status === 'archived' ? 'archived' : 'active') as ProductStatus,
     notes: r.notes ? String(r.notes) : undefined,
+    updatedAt: String(r.updated_at),
+  };
+}
+
+function mapProductWarehouseStockRow(r: DbRow): ProductWarehouseStock {
+  return {
+    id: String(r.id),
+    inventoryId: String(r.inventory_id),
+    productId: String(r.product_id),
+    warehouseId: String(r.warehouse_id),
+    stockQty: Number(r.stock_qty ?? 0),
+    binLocation: r.bin_location ? String(r.bin_location) : undefined,
     updatedAt: String(r.updated_at),
   };
 }
@@ -227,12 +240,13 @@ export async function fetchUserInventoryStore(
 
     const invIds = inventories.map((i) => i.id);
 
-    const [membersRes, catsRes, whsRes, supsRes, prodsRes, movsRes, countsRes] = await Promise.all([
+    const [membersRes, catsRes, whsRes, supsRes, prodsRes, pwsRes, movsRes, countsRes] = await Promise.all([
       supabase.from('inventory_members').select('*').in('inventory_id', invIds),
       supabase.from('categories').select('*').in('inventory_id', invIds),
       supabase.from('warehouses').select('*').in('inventory_id', invIds),
       supabase.from('suppliers').select('*').in('inventory_id', invIds),
       supabase.from('products').select('*').in('inventory_id', invIds).order('updated_at', { ascending: false }),
+      supabase.from('product_warehouse_stocks').select('*').in('inventory_id', invIds),
       supabase.from('stock_movements').select('*').in('inventory_id', invIds).order('created_at', { ascending: false }),
       supabase.from('stock_counts').select('*').in('inventory_id', invIds).order('created_at', { ascending: false }),
     ]);
@@ -243,6 +257,7 @@ export async function fetchUserInventoryStore(
       whsRes.error ||
       supsRes.error ||
       prodsRes.error ||
+      pwsRes.error ||
       movsRes.error ||
       countsRes.error;
 
@@ -257,6 +272,7 @@ export async function fetchUserInventoryStore(
         warehouses: (whsRes.data || []).map((r) => mapWarehouseRow(r as DbRow)),
         suppliers: (supsRes.data || []).map((r) => mapSupplierRow(r as DbRow)),
         products: (prodsRes.data || []).map((r) => mapProductRow(r as DbRow)),
+        warehouseStocks: (pwsRes.data || []).map((r) => mapProductWarehouseStockRow(r as DbRow)),
         movements: (movsRes.data || []).map((r) => mapMovementRow(r as DbRow)),
         stockCounts: (countsRes.data || []).map((r) => mapStockCountRow(r as DbRow)),
       },
@@ -525,6 +541,7 @@ export function subscribeToInventoryRealtime(
 
   const tables = [
     'products',
+    'product_warehouse_stocks',
     'stock_movements',
     'categories',
     'warehouses',

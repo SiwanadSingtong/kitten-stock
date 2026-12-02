@@ -180,6 +180,29 @@ create table if not exists public.products (
   unique (inventory_id, sku)
 );
 
+-- สต็อกแยกตามจุดจัดเก็บจริง (Multi-Warehouse Stock Ledger)
+create table if not exists public.product_warehouse_stocks (
+  id uuid primary key default gen_random_uuid(),
+  inventory_id uuid not null references public.inventories(id) on delete cascade,
+  product_id uuid not null references public.products(id) on delete cascade,
+  warehouse_id uuid not null references public.warehouses(id) on delete cascade,
+  stock_qty int not null default 0,
+  bin_location text,
+  updated_at timestamptz not null default now(),
+  unique (product_id, warehouse_id)
+);
+
+create index if not exists idx_pws_inventory on public.product_warehouse_stocks(inventory_id);
+create index if not exists idx_pws_product on public.product_warehouse_stocks(product_id);
+create index if not exists idx_pws_warehouse on public.product_warehouse_stocks(warehouse_id);
+
+-- Backfill ยอดสต็อกเดิมลงตารางแยกจุดจัดเก็บ (Idempotent)
+insert into public.product_warehouse_stocks (inventory_id, product_id, warehouse_id, stock_qty, bin_location)
+select p.inventory_id, p.id, p.warehouse_id, p.stock_qty, p.bin_location
+from public.products p
+where p.warehouse_id is not null
+on conflict (product_id, warehouse_id) do nothing;
+
 create table if not exists public.stock_movements (
   id uuid primary key default gen_random_uuid(),
   inventory_id uuid not null references public.inventories(id) on delete cascade,
@@ -215,6 +238,7 @@ alter table public.categories enable row level security;
 alter table public.warehouses enable row level security;
 alter table public.suppliers enable row level security;
 alter table public.products enable row level security;
+alter table public.product_warehouse_stocks enable row level security;
 alter table public.stock_movements enable row level security;
 alter table public.stock_counts enable row level security;
 
@@ -247,6 +271,25 @@ create policy "Manage products" on public.products for all to authenticated
   using (public.has_inventory_permission(inventory_id, 'manage_products'))
   with check (public.has_inventory_permission(inventory_id, 'manage_products'));
 
+drop policy if exists "Members read product warehouse stocks" on public.product_warehouse_stocks;
+create policy "Members read product warehouse stocks" on public.product_warehouse_stocks
+  for select to authenticated using (public.is_inventory_member(inventory_id));
+drop policy if exists "Manage product warehouse stocks" on public.product_warehouse_stocks;
+create policy "Manage product warehouse stocks" on public.product_warehouse_stocks
+  for all to authenticated
+  using (
+    public.has_inventory_permission(inventory_id, 'manage_products')
+    or public.has_inventory_permission(inventory_id, 'stock_in')
+    or public.has_inventory_permission(inventory_id, 'stock_out')
+    or public.has_inventory_permission(inventory_id, 'stock_adjust')
+  )
+  with check (
+    public.has_inventory_permission(inventory_id, 'manage_products')
+    or public.has_inventory_permission(inventory_id, 'stock_in')
+    or public.has_inventory_permission(inventory_id, 'stock_out')
+    or public.has_inventory_permission(inventory_id, 'stock_adjust')
+  );
+
 drop policy if exists "Members read movements" on public.stock_movements;
 create policy "Members read movements" on public.stock_movements for select to authenticated using (public.is_inventory_member(inventory_id));
 drop policy if exists "Insert movements" on public.stock_movements;
@@ -268,7 +311,7 @@ insert into storage.buckets (id, name, public, file_size_limit)
 values ('kitten-stock-images', 'kitten-stock-images', false, 5242880)
 on conflict (id) do nothing;
 
--- 6. Atomic RPC: บันทึกความเคลื่อนไหวสต็อกพร้อมอัปเดตยอดคงเหลือใน Transaction เดียว
+-- 6. Atomic RPC: บันทึกความเคลื่อนไหวสต็อกพร้อมอัปเดตยอดคงเหลือแยกตามจุดจัดเก็บใน Transaction เดียว
 create or replace function public.record_stock_movement(p_body jsonb)
 returns jsonb
 language plpgsql
@@ -280,30 +323,139 @@ declare
   v_product_id uuid := (p_body->>'productId')::uuid;
   v_type text := p_body->>'type';
   v_qty_change int := (p_body->>'quantityChange')::int;
-  v_before int;
-  v_after int;
+  v_req_wh_id uuid := nullif(p_body->>'warehouseId', '')::uuid;
+  v_to_wh_id uuid := nullif(p_body->>'toWarehouseId', '')::uuid;
+  v_unit_cost numeric := (p_body->>'unitCost')::numeric;
+  v_prod_wh_id uuid;
+  v_prod_bin text;
+  v_total_before int;
+  v_total_after int;
+  v_wh_id uuid;
+  v_wh_before int := 0;
+  v_wh_after int := 0;
+  v_transfer_qty int := 0;
+  v_has_any_pws boolean := false;
   v_allow_neg boolean := false;
   v_mov_id uuid;
+  v_before_logged int;
+  v_after_logged int;
+  v_change_logged int;
 begin
   if auth.uid() is null then
     return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
   end if;
 
   select allow_negative_stock into v_allow_neg from public.inventories where id = v_inv_id;
-  select stock_qty into v_before from public.products where id = v_product_id and inventory_id = v_inv_id for update;
+  select stock_qty, warehouse_id, bin_location
+    into v_total_before, v_prod_wh_id, v_prod_bin
+    from public.products
+    where id = v_product_id and inventory_id = v_inv_id
+    for update;
 
   if not found then
     return jsonb_build_object('ok', false, 'error', 'PRODUCT_NOT_FOUND');
   end if;
 
-  v_after := v_before + v_qty_change;
-  if not v_allow_neg and v_after < 0 then
-    return jsonb_build_object('ok', false, 'error', 'INSUFFICIENT_STOCK');
+  v_wh_id := coalesce(v_req_wh_id, v_prod_wh_id);
+
+  -- หากยังไม่มีแถวใน product_warehouse_stocks เลย แต่สินค้ามียอดตั้งต้นและมีจุดจัดเก็บหลัก ให้ seed ให้ก่อน
+  select exists(
+    select 1 from public.product_warehouse_stocks where product_id = v_product_id
+  ) into v_has_any_pws;
+
+  if not v_has_any_pws and v_prod_wh_id is not null and v_total_before <> 0 then
+    insert into public.product_warehouse_stocks (inventory_id, product_id, warehouse_id, stock_qty, bin_location)
+    values (v_inv_id, v_product_id, v_prod_wh_id, v_total_before, v_prod_bin)
+    on conflict (product_id, warehouse_id) do nothing;
   end if;
 
-  update public.products
-    set stock_qty = v_after, updated_at = now()
-    where id = v_product_id;
+  if v_type = 'TRANSFER' then
+    v_transfer_qty := abs(v_qty_change);
+    if v_transfer_qty <= 0 then
+      return jsonb_build_object('ok', false, 'error', 'INVALID_TRANSFER_QTY');
+    end if;
+    if v_wh_id is null or v_to_wh_id is null or v_wh_id = v_to_wh_id then
+      return jsonb_build_object('ok', false, 'error', 'INVALID_TRANSFER_WAREHOUSE');
+    end if;
+
+    select coalesce(stock_qty, 0) into v_wh_before
+      from public.product_warehouse_stocks
+      where product_id = v_product_id and warehouse_id = v_wh_id
+      for update;
+    if not found then
+      v_wh_before := 0;
+    end if;
+
+    v_wh_after := v_wh_before - v_transfer_qty;
+    if not v_allow_neg and v_wh_after < 0 then
+      return jsonb_build_object('ok', false, 'error', 'INSUFFICIENT_STOCK');
+    end if;
+
+    insert into public.product_warehouse_stocks (inventory_id, product_id, warehouse_id, stock_qty, updated_at)
+    values (v_inv_id, v_product_id, v_wh_id, v_wh_after, now())
+    on conflict (product_id, warehouse_id) do update
+      set stock_qty = excluded.stock_qty, updated_at = now();
+
+    insert into public.product_warehouse_stocks (inventory_id, product_id, warehouse_id, stock_qty, updated_at)
+    values (v_inv_id, v_product_id, v_to_wh_id, v_transfer_qty, now())
+    on conflict (product_id, warehouse_id) do update
+      set stock_qty = public.product_warehouse_stocks.stock_qty + excluded.stock_qty, updated_at = now();
+
+    select coalesce(sum(stock_qty), 0) into v_total_after
+      from public.product_warehouse_stocks
+      where product_id = v_product_id;
+
+    update public.products
+      set stock_qty = v_total_after, updated_at = now()
+      where id = v_product_id;
+
+    v_before_logged := v_wh_before;
+    v_after_logged := v_wh_after;
+    v_change_logged := v_transfer_qty;
+  else
+    if v_wh_id is not null then
+      select coalesce(stock_qty, 0) into v_wh_before
+        from public.product_warehouse_stocks
+        where product_id = v_product_id and warehouse_id = v_wh_id
+        for update;
+      if not found then
+        v_wh_before := 0;
+      end if;
+
+      v_wh_after := v_wh_before + v_qty_change;
+      if not v_allow_neg and v_wh_after < 0 then
+        return jsonb_build_object('ok', false, 'error', 'INSUFFICIENT_STOCK');
+      end if;
+
+      insert into public.product_warehouse_stocks (inventory_id, product_id, warehouse_id, stock_qty, updated_at)
+      values (v_inv_id, v_product_id, v_wh_id, v_wh_after, now())
+      on conflict (product_id, warehouse_id) do update
+        set stock_qty = excluded.stock_qty, updated_at = now();
+
+      select coalesce(sum(stock_qty), 0) into v_total_after
+        from public.product_warehouse_stocks
+        where product_id = v_product_id;
+    else
+      v_total_after := v_total_before + v_qty_change;
+      if not v_allow_neg and v_total_after < 0 then
+        return jsonb_build_object('ok', false, 'error', 'INSUFFICIENT_STOCK');
+      end if;
+    end if;
+
+    update public.products
+      set
+        stock_qty = v_total_after,
+        cost_price = case
+          when v_type = 'IN' and v_unit_cost is not null and v_unit_cost > 0 then v_unit_cost
+          else cost_price
+        end,
+        updated_at = now()
+      where id = v_product_id;
+
+    v_before_logged := v_total_before;
+    v_after_logged := v_total_after;
+    v_change_logged := v_qty_change;
+  end if;
 
   insert into public.stock_movements (
     inventory_id, product_id, warehouse_id, to_warehouse_id, movement_type,
@@ -312,10 +464,10 @@ begin
   )
   values (
     v_inv_id, v_product_id,
-    nullif(p_body->>'warehouseId', '')::uuid,
-    nullif(p_body->>'toWarehouseId', '')::uuid,
-    v_type, v_qty_change, v_before, v_after,
-    (p_body->>'unitCost')::numeric,
+    v_wh_id,
+    case when v_type = 'TRANSFER' then v_to_wh_id else null end,
+    v_type, v_change_logged, v_before_logged, v_after_logged,
+    v_unit_cost,
     p_body->>'referenceNo',
     p_body->>'note',
     coalesce((p_body->>'movementDate')::date, current_date),
@@ -323,7 +475,13 @@ begin
   )
   returning id into v_mov_id;
 
-  return jsonb_build_object('ok', true, 'movementId', v_mov_id, 'beforeQty', v_before, 'afterQty', v_after);
+  return jsonb_build_object(
+    'ok', true,
+    'movementId', v_mov_id,
+    'beforeQty', v_before_logged,
+    'afterQty', v_after_logged,
+    'totalStockQty', v_total_after
+  );
 end;
 $$;
 
@@ -390,6 +548,7 @@ declare
     'warehouses',
     'suppliers',
     'products',
+    'product_warehouse_stocks',
     'stock_movements',
     'stock_counts'
   ];
