@@ -6,6 +6,7 @@ import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { FieldError } from '@/components/ui/FieldError';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { QuickAddSelect } from '@/components/ui/QuickAddSelect';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -335,9 +336,7 @@ export const MovementsView: React.FC = () => {
               ประเภทและสินค้า
             </div>
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                ประเภทรายการ *
-              </label>
+              <FormLabel required>ประเภทรายการ</FormLabel>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {(
                   [
@@ -366,9 +365,7 @@ export const MovementsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                เลือกสินค้า *
-              </label>
+              <FormLabel required>เลือกสินค้า</FormLabel>
               <select
                 value={productId}
                 onChange={(e) => setProductId(e.target.value)}
@@ -392,9 +389,7 @@ export const MovementsView: React.FC = () => {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  จำนวน *
-                </label>
+                <FormLabel required>จำนวน</FormLabel>
                 <input
                   type="number"
                   min={1}
@@ -407,9 +402,7 @@ export const MovementsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  วันที่ทำรายการ *
-                </label>
+                <FormLabel required>วันที่ทำรายการ</FormLabel>
                 <DatePicker value={movementDate} onChange={setMovementDate} />
                 <FieldError message={fieldErrors.movementDate} />
               </div>

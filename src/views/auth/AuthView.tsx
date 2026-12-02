@@ -3,6 +3,7 @@
 import { ArrowRight, Eye, EyeOff, LogIn, Moon, Sun, UserPlus } from 'lucide-react';
 import React, { useState } from 'react';
 import { FieldError } from '@/components/ui/FieldError';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Tooltip, TooltipProvider } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
@@ -112,9 +113,7 @@ export const AuthView: React.FC = () => {
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                Username หรืออีเมล
-              </label>
+              <FormLabel required>Username หรืออีเมล</FormLabel>
               <input
                 type="text"
                 value={username}
@@ -126,9 +125,7 @@ export const AuthView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                รหัสผ่าน
-              </label>
+              <FormLabel required>รหัสผ่าน</FormLabel>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -155,9 +152,7 @@ export const AuthView: React.FC = () => {
 
             {mode === 'signup' && (
               <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  ยืนยันรหัสผ่าน
-                </label>
+                <FormLabel required>ยืนยันรหัสผ่าน</FormLabel>
                 <div className="relative">
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}

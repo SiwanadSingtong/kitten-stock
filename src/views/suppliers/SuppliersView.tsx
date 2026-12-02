@@ -5,6 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -247,9 +248,7 @@ export const SuppliersView: React.FC = () => {
               ข้อมูลคู่ค้า
             </div>
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                ชื่อร้านค้าส่ง / บริษัท *
-              </label>
+              <FormLabel required>ชื่อร้านค้าส่ง / บริษัท</FormLabel>
               <input
                 type="text"
                 value={name}

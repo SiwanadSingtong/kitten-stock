@@ -16,6 +16,7 @@ import React, { useEffect, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
@@ -355,9 +356,7 @@ export const SettingsView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                ชื่อคลังสินค้า
-              </label>
+              <FormLabel required>ชื่อคลังสินค้า</FormLabel>
               <input
                 type="text"
                 value={invName}
@@ -367,9 +366,7 @@ export const SettingsView: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                รหัสคลัง
-              </label>
+              <FormLabel required>รหัสคลัง</FormLabel>
               <input
                 type="text"
                 value={invCode}
@@ -509,9 +506,7 @@ export const SettingsView: React.FC = () => {
           {!editingMember && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  Username หรืออีเมลผู้รับเชิญ *
-                </label>
+                <FormLabel required>Username หรืออีเมลผู้รับเชิญ</FormLabel>
                 <input
                   type="text"
                   value={inviteUsername}

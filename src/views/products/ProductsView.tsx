@@ -15,6 +15,7 @@ import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { QuickAddSelect } from '@/components/ui/QuickAddSelect';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -581,9 +582,7 @@ export const ProductsView: React.FC = () => {
               ข้อมูลพื้นฐาน
             </div>
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                ชื่อสินค้า *
-              </label>
+              <FormLabel required>ชื่อสินค้า</FormLabel>
               <input
                 type="text"
                 value={name}
@@ -595,9 +594,7 @@ export const ProductsView: React.FC = () => {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  รหัสสินค้า (SKU) *
-                </label>
+                <FormLabel required>รหัสสินค้า (SKU)</FormLabel>
                 <div className="flex gap-1.5">
                   <input
                     type="text"
@@ -763,9 +760,7 @@ export const ProductsView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  หน่วยนับ *
-                </label>
+                <FormLabel required>หน่วยนับ</FormLabel>
                 <input
                   type="text"
                   value={unit}
@@ -855,9 +850,7 @@ export const ProductsView: React.FC = () => {
       >
         <form onSubmit={handleQuickAdjust} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-              จำนวน ({quickAdjust?.product.unit}) *
-            </label>
+            <FormLabel required>จำนวน ({quickAdjust?.product.unit})</FormLabel>
             <input
               type="number"
               min={1}

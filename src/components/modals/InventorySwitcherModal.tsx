@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { FieldError } from '@/components/ui/FieldError';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { useInventory } from '@/context/InventoryContext';
 import { normalizeUsername } from '@/lib/supabase';
@@ -172,9 +173,7 @@ export const InventorySwitcherModal: React.FC = () => {
         <form onSubmit={handleCreate} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                ชื่อคลังสินค้า *
-              </label>
+              <FormLabel required>ชื่อคลังสินค้า</FormLabel>
               <input
                 type="text"
                 value={name}
@@ -185,9 +184,7 @@ export const InventorySwitcherModal: React.FC = () => {
               <FieldError message={fieldErrors.name} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                รหัสคลัง *
-              </label>
+              <FormLabel required>รหัสคลัง</FormLabel>
               <input
                 type="text"
                 value={code}

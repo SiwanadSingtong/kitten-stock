@@ -16,6 +16,7 @@ import { motion } from 'motion/react';
 import Link from 'next/link';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { useInventory } from '@/context/InventoryContext';
 import {
@@ -426,9 +427,7 @@ export const OverviewView: React.FC = () => {
         <form onSubmit={handleQuickStockIn} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                จำนวนรับเข้า ({quickInProduct?.unit}) *
-              </label>
+              <FormLabel required>จำนวนรับเข้า ({quickInProduct?.unit})</FormLabel>
               <input
                 type="number"
                 min={1}

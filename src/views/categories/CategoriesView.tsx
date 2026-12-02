@@ -6,6 +6,7 @@ import { RoleGuard } from '@/components/auth/RoleGuard';
 import { ColorPicker } from '@/components/ui/ColorPicker';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { FieldError } from '@/components/ui/FieldError';
+import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
@@ -302,9 +303,7 @@ export const CategoriesView: React.FC = () => {
         <form onSubmit={handleSaveCat} className="space-y-4">
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                ชื่อหมวดหมู่ *
-              </label>
+              <FormLabel required>ชื่อหมวดหมู่</FormLabel>
               <input
                 type="text"
                 value={catName}
@@ -314,9 +313,7 @@ export const CategoriesView: React.FC = () => {
               <FieldError message={catErrors.name} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                รหัสย่อ *
-              </label>
+              <FormLabel required>รหัสย่อ</FormLabel>
               <input
                 type="text"
                 value={catCode}
@@ -382,9 +379,7 @@ export const CategoriesView: React.FC = () => {
         <form onSubmit={handleSaveWh} className="space-y-4">
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                ชื่อจุดจัดเก็บ *
-              </label>
+              <FormLabel required>ชื่อจุดจัดเก็บ</FormLabel>
               <input
                 type="text"
                 value={whName}
@@ -394,9 +389,7 @@ export const CategoriesView: React.FC = () => {
               <FieldError message={whErrors.name} />
             </div>
             <div>
-              <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                รหัสโซน *
-              </label>
+              <FormLabel required>รหัสโซน</FormLabel>
               <input
                 type="text"
                 value={whCode}
