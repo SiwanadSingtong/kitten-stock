@@ -6,6 +6,8 @@ export function createEmptyInventoryStore(): InventoryStoreData {
   return {
     inventories: [],
     members: [],
+    invitations: [],
+    inviteCodes: [],
     categories: [],
     warehouses: [],
     suppliers: [],
@@ -53,6 +55,8 @@ export function createFreshMemberStore(
         joinedAt: now,
       },
     ],
+    invitations: [],
+    inviteCodes: [],
     categories: [],
     warehouses: [],
     suppliers: [],
@@ -171,6 +175,8 @@ export function createSampleInventoryStore(
         joinedAt: now,
       },
     ],
+    invitations: [],
+    inviteCodes: [],
     categories: [
       {
         id: 'cat_food',

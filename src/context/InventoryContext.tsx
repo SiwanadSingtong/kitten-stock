@@ -4,10 +4,16 @@ import { createContext, useContext } from 'react';
 import type {
   AuthUserInfo,
   CategoryItem,
+  InvitableRole,
+  InvitableUser,
+  InventoryInvitation,
+  InventoryInviteCode,
   InventoryMember,
-  InventoryRole,
   InventoryStoreData,
   InventoryWorkspace,
+  InviteCodePreview,
+  InviteCodeRedemption,
+  InviteExpiry,
   MovementType,
   PermissionMap,
   ProductItem,
@@ -23,6 +29,13 @@ import type {
 export interface AuthActionResult {
   ok: boolean;
   error?: string;
+}
+
+export interface InviteActionResult {
+  ok: boolean;
+  error?: string;
+  errorCode?: string;
+  inventoryId?: string;
 }
 
 export type ToastVariant = 'success' | 'error' | 'warning' | 'info';
@@ -41,6 +54,8 @@ export interface InventoryContextValue {
   // Scoped Data for Active Inventory
   activeMembers: InventoryMember[];
   currentMembership: InventoryMember | null;
+  activeInvitations: InventoryInvitation[];
+  activeInviteCodes: InventoryInviteCode[];
   categories: CategoryItem[];
   warehouses: WarehouseLocation[];
   suppliers: SupplierItem[];
@@ -70,17 +85,66 @@ export interface InventoryContextValue {
     patch: Partial<Pick<InventoryWorkspace, 'name' | 'code' | 'description' | 'currency' | 'allowNegativeStock' | 'defaultMinStock'>>
   ) => void;
   deleteInventory: (inventoryId: string) => { ok: boolean; error?: string };
-  inviteMember: (input: {
-    username: string;
-    displayName?: string;
-    role: Exclude<InventoryRole, 'owner'>;
-    permissions: PermissionMap;
-  }) => { ok: boolean; error?: string };
   updateMemberPermissions: (
     memberId: string,
-    patch: { role?: Exclude<InventoryRole, 'owner'>; permissions?: PermissionMap }
-  ) => { ok: boolean; error?: string };
+    patch: { role?: InvitableRole; permissions?: PermissionMap }
+  ) => Promise<InviteActionResult>;
   removeMember: (memberId: string) => { ok: boolean; error?: string };
+
+  // Invitation System (Inviter & Invitee)
+  canUseInvites: boolean;
+  myPendingInvitations: InventoryInvitation[];
+  pendingJoinCode: string | null;
+  setPendingJoinCode: (code: string | null) => void;
+  searchInvitableUsers: (query: string) => Promise<InvitableUser[]>;
+  inviteMemberByUsername: (input: {
+    username: string;
+    role: InvitableRole;
+    permissions: PermissionMap;
+    message?: string;
+    expiresInDays?: number;
+  }) => Promise<InviteActionResult>;
+  revokeInvitation: (invitationId: string) => Promise<InviteActionResult>;
+  createInviteCode: (input: {
+    role: InvitableRole;
+    permissions: PermissionMap;
+    expiry: InviteExpiry | null;
+    maxUses: number | null;
+    requireApproval: boolean;
+    label?: string;
+  }) => Promise<{ ok: boolean; code?: InventoryInviteCode; error?: string }>;
+  updateInviteCode: (
+    codeId: string,
+    patch: {
+      label?: string;
+      expiry?: InviteExpiry | null;
+      maxUses?: number | null;
+      requireApproval?: boolean;
+    }
+  ) => Promise<InviteActionResult>;
+  revokeInviteCode: (codeId: string) => Promise<InviteActionResult>;
+  listInviteCodeRedemptions: (codeId: string) => Promise<{
+    ok: boolean;
+    redemptions?: InviteCodeRedemption[];
+    error?: string;
+  }>;
+  reviewJoinRequest: (invitationId: string, approve: boolean) => Promise<InviteActionResult>;
+  refreshMyPendingInvitations: () => Promise<void>;
+  respondInvitation: (invitationId: string, accept: boolean) => Promise<InviteActionResult>;
+  previewInviteCode: (code: string) => Promise<{
+    ok: boolean;
+    preview?: InviteCodePreview;
+    error?: string;
+    errorCode?: string;
+  }>;
+  redeemInviteCode: (code: string) => Promise<{
+    ok: boolean;
+    result?: 'joined' | 'pending_approval';
+    inventoryId?: string;
+    inventoryName?: string;
+    error?: string;
+    errorCode?: string;
+  }>;
 
   // Catalog & Stock Operations
   saveProduct: (input: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => {

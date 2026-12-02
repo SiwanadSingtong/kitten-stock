@@ -21,13 +21,40 @@ const ALT_ROUTE_MAP: Record<string, string> = {
   '6': '/suppliers',
 };
 
+const PENDING_JOIN_CODE_KEY = 'kitten_stock_pending_join_code_v1';
+
 const WorkspaceGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const router = useRouter();
-  const { isInitialized, authUser, authLoading, localGuestMode, setInventorySwitcherOpen } =
-    useInventory();
+  const {
+    isInitialized,
+    authUser,
+    authLoading,
+    localGuestMode,
+    setInventorySwitcherOpen,
+    setPendingJoinCode,
+  } = useInventory();
   const [searchOpen, setSearchOpen] = useState(false);
 
   const showingWorkspace = Boolean(authUser || localGuestMode) && !authLoading && isInitialized;
+
+  // Capture ?code=... when unauthenticated user opens /join?code=KTN-... and restore after login
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isInitialized || authLoading) return;
+    if (!authUser) {
+      const params = new URLSearchParams(window.location.search);
+      const codeFromUrl = params.get('code');
+      if (window.location.pathname === '/join' && codeFromUrl) {
+        sessionStorage.setItem(PENDING_JOIN_CODE_KEY, codeFromUrl);
+      }
+      return;
+    }
+    const savedCode = sessionStorage.getItem(PENDING_JOIN_CODE_KEY);
+    if (savedCode) {
+      sessionStorage.removeItem(PENDING_JOIN_CODE_KEY);
+      setPendingJoinCode(savedCode);
+      setInventorySwitcherOpen(true);
+    }
+  }, [authLoading, authUser, isInitialized, setInventorySwitcherOpen, setPendingJoinCode]);
 
   useEffect(() => {
     if (!showingWorkspace) return;

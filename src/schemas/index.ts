@@ -32,6 +32,7 @@ export function validateWithSchema<T>(
 export * from './auth.schema';
 export * from './category.schema';
 export * from './inventory.schema';
+export * from './invite.schema';
 export * from './movement.schema';
 export * from './product.schema';
 export * from './supplier.schema';

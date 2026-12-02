@@ -4,6 +4,7 @@ import {
   Building2,
   Download,
   Loader2,
+  LogIn,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
@@ -21,21 +22,25 @@ import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { getTodayDateString } from '@/lib/format';
-import { useActionLoading } from '@/lib/useActionLoading';
 import {
   canPerformAction,
+  clampPermissionsToMember,
   countEnabledPermissions,
   getDefaultPermissionsForRole,
   PERMISSION_CATALOG,
   ROLE_META,
 } from '@/lib/permissions';
-import { type FieldErrors, inviteMemberSchema, validateWithSchema } from '@/schemas';
+import { useActionLoading } from '@/lib/useActionLoading';
+import type { FieldErrors } from '@/schemas';
 import type {
+  InvitableRole,
   InventoryMember,
-  InventoryPermissionKey,
-  InventoryRole,
   PermissionMap,
 } from '@/types/inventory';
+import { InviteCodesSection } from './members/InviteCodesSection';
+import { InviteMemberModal } from './members/InviteMemberModal';
+import { PendingInvitesSection } from './members/PendingInvitesSection';
+import { RolePermissionsPicker } from './members/RolePermissionsPicker';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -43,10 +48,11 @@ export const SettingsView: React.FC = () => {
     activeInventory,
     activeMembers,
     currentMembership,
+    canUseInvites,
+    signOut,
     setInventorySwitcherOpen,
     updateActiveInventory,
     deleteInventory,
-    inviteMember,
     updateMemberPermissions,
     removeMember,
     exportBackupJson,
@@ -79,87 +85,48 @@ export const SettingsView: React.FC = () => {
     setAllowNegative(Boolean(activeInventory.allowNegativeStock));
   }, [activeInventory]);
 
-  // Invite / Edit Member Permission Modal State
-  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  // Invite Modal State (2 Tabs: @username + Invite Code)
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [inviteModalTab, setInviteModalTab] = useState<'username' | 'code'>('username');
+  const [inviteModalKey, setInviteModalKey] = useState(0);
+
+  // Edit Member Permission Modal State
   const [editingMember, setEditingMember] = useState<InventoryMember | null>(null);
-  const [inviteUsername, setInviteUsername] = useState('');
-  const [inviteDisplayName, setInviteDisplayName] = useState('');
-  const [memberRole, setMemberRole] = useState<Exclude<InventoryRole, 'owner'>>('staff');
+  const [memberRole, setMemberRole] = useState<InvitableRole>('staff');
   const [memberPerms, setMemberPerms] = useState<PermissionMap>(() =>
     getDefaultPermissionsForRole('staff')
   );
-  const [memberErrors, setMemberErrors] = useState<FieldErrors>({});
 
   const canManageMembers = canPerformAction(currentMembership, 'manage_members');
   const canManageSettings = canPerformAction(currentMembership, 'manage_settings');
   const isOwner = currentMembership?.role === 'owner';
   const isLastInventory = inventories.length <= 1;
 
-  const openInviteModal = () => {
-    setEditingMember(null);
-    setInviteUsername('');
-    setInviteDisplayName('');
-    setMemberRole('staff');
-    setMemberPerms(getDefaultPermissionsForRole('staff'));
-    setMemberErrors({});
-    setMemberModalOpen(true);
+  const openInviteModal = (tab: 'username' | 'code' = 'username') => {
+    if (!canUseInvites) return;
+    setInviteModalTab(tab);
+    setInviteModalKey((k) => k + 1);
+    setInviteModalOpen(true);
   };
 
   const openEditPermissionsModal = (member: InventoryMember) => {
     if (member.role === 'owner') return;
     setEditingMember(member);
-    setInviteUsername(member.username);
-    setInviteDisplayName(member.displayName || '');
     setMemberRole(member.role);
-    setMemberPerms({ ...member.permissions });
-    setMemberErrors({});
-    setMemberModalOpen(true);
+    setMemberPerms(clampPermissionsToMember(member.permissions, currentMembership));
   };
 
-  const handleRolePresetChange = (nextRole: Exclude<InventoryRole, 'owner'>) => {
-    setMemberRole(nextRole);
-    setMemberPerms(getDefaultPermissionsForRole(nextRole));
-  };
-
-  const togglePermKey = (key: InventoryPermissionKey) => {
-    setMemberPerms((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const handleSubmitMember = async (e: React.FormEvent) => {
+  const handleSubmitEditPermissions = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingMember) {
-      await memberSaveAction.run(() => {
-        const res = updateMemberPermissions(editingMember.id, {
-          role: memberRole,
-          permissions: memberPerms,
-        });
-        if (!res.ok) {
-          showToast(res.error || 'อัปเดตสิทธิ์ไม่สำเร็จ', 'error');
-          return;
-        }
-        setMemberModalOpen(false);
+    if (!editingMember) return;
+    await memberSaveAction.run(async () => {
+      const res = await updateMemberPermissions(editingMember.id, {
+        role: memberRole,
+        permissions: clampPermissionsToMember(memberPerms, currentMembership),
       });
-      return;
-    }
-
-    const parsed = validateWithSchema(inviteMemberSchema, {
-      username: inviteUsername,
-      displayName: inviteDisplayName || undefined,
-      role: memberRole,
-      permissions: memberPerms,
-    });
-    if (!parsed.ok) {
-      setMemberErrors(parsed.fieldErrors);
-      return;
-    }
-    await memberSaveAction.run(() => {
-      const res = inviteMember(parsed.data);
-      if (!res.ok) {
-        setMemberErrors({ username: res.error || 'ไม่สามารถเชิญสมาชิกได้' });
-        showToast(res.error || 'ไม่สามารถเชิญสมาชิกได้', 'error');
-        return;
+      if (res.ok) {
+        setEditingMember(null);
       }
-      setMemberModalOpen(false);
     });
   };
 
@@ -277,16 +244,43 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <RoleGuard action="manage_members">
-            <button
-              type="button"
-              onClick={openInviteModal}
-              className="ks-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 shrink-0"
+            <Tooltip
+              content="ต้องเข้าสู่ระบบเพื่อเชิญสมาชิก"
+              disabled={canUseInvites}
             >
-              <UserPlus size={14} />
-              เชิญผู้ใช้เข้าคลัง
-            </button>
+              <button
+                type="button"
+                disabled={!canUseInvites}
+                onClick={() => openInviteModal('username')}
+                className="ks-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <UserPlus size={14} />
+                เชิญสมาชิก
+              </button>
+            </Tooltip>
           </RoleGuard>
         </div>
+
+        {!canUseInvites && canManageMembers && (
+          <div className="rounded-lg border border-(--border-hairline) bg-(--bg-subtle) p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs">
+              <div className="font-semibold text-(--text-primary)">
+                ต้องเข้าสู่ระบบเพื่อใช้ระบบเชิญสมาชิกและโค้ดเชิญ
+              </div>
+              <div className="text-[11px] text-(--text-muted) mt-0.5">
+                โหมด Local Demo ทำงานเฉพาะในเครื่องของคุณ หากต้องการเชิญทีมงานข้ามอุปกรณ์กรุณาเข้าสู่ระบบ
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="ks-btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+            >
+              <LogIn size={13} />
+              ไปหน้าเข้าสู่ระบบ
+            </button>
+          </div>
+        )}
 
         <div className="divide-y divide-(--border-hairline)">
           {activeMembers.map((member) => {
@@ -295,6 +289,10 @@ export const SettingsView: React.FC = () => {
               member.role === 'owner'
                 ? PERMISSION_CATALOG.length
                 : countEnabledPermissions(member.permissions);
+            const canEditThisMember =
+              canManageMembers &&
+              member.role !== 'owner' &&
+              (isOwner || member.role !== 'manager');
 
             return (
               <div
@@ -308,9 +306,6 @@ export const SettingsView: React.FC = () => {
                       @{member.username}
                     </span>
                     <span className={`ks-badge ${roleMeta.badgeClass}`}>{roleMeta.label}</span>
-                    {member.status === 'invited' && (
-                      <span className="ks-badge ks-badge-warning">รอตอบรับคำเชิญ</span>
-                    )}
                   </div>
                   <div className="text-[11.5px] text-(--text-muted)">
                     เปิดใช้งาน {enabledCount} จาก {PERMISSION_CATALOG.length} สิทธิ์ · เชิญโดย @
@@ -318,7 +313,7 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
 
-                {canManageMembers && member.role !== 'owner' && (
+                {canEditThisMember && (
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
@@ -354,6 +349,11 @@ export const SettingsView: React.FC = () => {
             );
           })}
         </div>
+
+        <RoleGuard action="manage_members">
+          <PendingInvitesSection />
+          <InviteCodesSection onOpenCreateCode={() => openInviteModal('code')} />
+        </RoleGuard>
       </section>
 
       {/* Inventory Preferences */}
@@ -511,123 +511,40 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Invite / Granular Permission Editor Modal */}
+      {/* Invite Member Modal (2 Tabs: @username + Invite Code) */}
+      <InviteMemberModal
+        key={inviteModalKey}
+        open={inviteModalOpen}
+        onClose={() => setInviteModalOpen(false)}
+        defaultTab={inviteModalTab}
+      />
+
+      {/* Edit Member Permission Modal */}
       <Modal
-        open={memberModalOpen}
-        onClose={() => setMemberModalOpen(false)}
-        title={
-          editingMember
-            ? `กำหนดบทบาทและสิทธิ์: @${editingMember.username}`
-            : 'เชิญผู้ใช้เข้าร่วมคลังสินค้า'
-        }
+        open={Boolean(editingMember)}
+        onClose={() => setEditingMember(null)}
+        title={`กำหนดบทบาทและสิทธิ์: @${editingMember?.username || ''}`}
         subtitle={`คลัง: ${activeInventory?.name}`}
         maxWidthClass="sm:max-w-xl"
-        autoFocus={!editingMember}
+        autoFocus={false}
       >
-        <form onSubmit={handleSubmitMember} className="space-y-4">
-          {!editingMember && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <FormLabel required>Username หรืออีเมลผู้รับเชิญ</FormLabel>
-                <input
-                  type="text"
-                  value={inviteUsername}
-                  onChange={(e) => setInviteUsername(e.target.value)}
-                  placeholder="เช่น somchai_wh หรือ name@shop.com"
-                  className="ks-input font-mono-num"
-                />
-                <FieldError message={memberErrors.username} />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  ชื่อแสดง (ไม่บังคับ)
-                </label>
-                <input
-                  type="text"
-                  value={inviteDisplayName}
-                  onChange={(e) => setInviteDisplayName(e.target.value)}
-                  placeholder="เช่น สมชาย (กะบ่าย)"
-                  className="ks-input"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Base Role Selector */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-(--text-secondary)">
-              บทบาทหน้าที่เริ่มต้น (Role Preset)
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(['manager', 'staff', 'viewer'] as const).map((r) => {
-                const active = memberRole === r;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => handleRolePresetChange(r)}
-                    className={`rounded-lg border p-2.5 text-left transition-colors ${
-                      active
-                        ? 'border-(--text-primary) bg-(--bg-subtle)'
-                        : 'border-(--border-hairline) hover:border-(--border-strong)'
-                    }`}
-                  >
-                    <div className="text-xs font-semibold">{ROLE_META[r].label}</div>
-                    <div className="mt-0.5 text-[10.5px] text-(--text-muted) leading-snug">
-                      {ROLE_META[r].description}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Granular Permission Checkboxes */}
-          <div className="space-y-2 pt-2 border-t border-(--border-hairline)">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold">
-                กำหนดสิทธิ์การแก้ไขรายข้อ ({countEnabledPermissions(memberPerms)}/
-                {PERMISSION_CATALOG.length})
-              </span>
-              <span className="text-[11px] text-(--text-muted)">
-                ติ๊กปรับเพิ่มหรือลดจากค่าเริ่มต้นได้อิสระ
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {PERMISSION_CATALOG.map((perm) => (
-                <label
-                  key={perm.key}
-                  className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors ${
-                    memberPerms[perm.key]
-                      ? 'border-(--border-strong) bg-(--bg-subtle)'
-                      : 'border-(--border-hairline) opacity-75'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={memberPerms[perm.key]}
-                    onChange={() => togglePermKey(perm.key)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-(--text-primary)"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-medium text-(--text-primary)">
-                      {perm.label}
-                    </span>
-                    <span className="block text-[10.5px] text-(--text-muted) leading-snug">
-                      {perm.description}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
+        <form onSubmit={handleSubmitEditPermissions} className="space-y-4">
+          <RolePermissionsPicker
+            currentMembership={currentMembership}
+            role={memberRole}
+            permissions={memberPerms}
+            onChangeRole={(nextRole, clamped) => {
+              setMemberRole(nextRole);
+              setMemberPerms(clamped);
+            }}
+            onChangePermissions={setMemberPerms}
+          />
 
           <div className="flex justify-end gap-2 pt-2 border-t border-(--border-hairline)">
             <button
               type="button"
               disabled={memberSaveAction.loading}
-              onClick={() => setMemberModalOpen(false)}
+              onClick={() => setEditingMember(null)}
               className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
             >
               ยกเลิก
@@ -638,11 +555,7 @@ export const SettingsView: React.FC = () => {
               className="ks-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
             >
               {memberSaveAction.loading && <Loader2 size={13} className="animate-spin" />}
-              {memberSaveAction.loading
-                ? 'กำลังบันทึก...'
-                : editingMember
-                ? 'บันทึกสิทธิ์สมาชิก'
-                : 'ส่งคำเชิญและกำหนดสิทธิ์'}
+              {memberSaveAction.loading ? 'กำลังบันทึก...' : 'บันทึกสิทธิ์สมาชิก'}
             </button>
           </div>
         </form>

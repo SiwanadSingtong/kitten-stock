@@ -129,10 +129,37 @@ create policy "Members can view inventory members"
   using (public.is_inventory_member(inventory_id));
 
 drop policy if exists "Managers can manage inventory members" on public.inventory_members;
-create policy "Managers can manage inventory members"
-  on public.inventory_members for all to authenticated
-  using (public.has_inventory_permission(inventory_id, 'manage_members'))
-  with check (public.has_inventory_permission(inventory_id, 'manage_members'));
+drop policy if exists "Owner can insert self membership" on public.inventory_members;
+create policy "Owner can insert self membership"
+  on public.inventory_members for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and role = 'owner'
+    and status = 'active'
+    and exists (
+      select 1 from public.inventories
+      where id = inventory_id
+        and owner_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Authorized users can delete non-owner members" on public.inventory_members;
+create policy "Authorized users can delete non-owner members"
+  on public.inventory_members for delete to authenticated
+  using (
+    role <> 'owner'
+    and (
+      exists (
+        select 1 from public.inventories
+        where id = inventory_id
+          and owner_id = auth.uid()
+      )
+      or (
+        public.has_inventory_permission(inventory_id, 'manage_members')
+        and role in ('staff', 'viewer')
+      )
+    )
+  );
 
 -- 4. หมวดหมู่สินค้า, จุดจัดเก็บ, ซัพพลายเออร์, สินค้า และความเคลื่อนไหวสต็อก
 create table if not exists public.categories (
@@ -547,13 +574,1295 @@ begin
 end;
 $$;
 
--- 8. เปิด Supabase Realtime Publication สำหรับทุกตารางหลัก
+-- 8. ระบบเชิญสมาชิกเข้าคลัง (Direct Username Invitations + Invite Codes + Rate Limit)
+create table if not exists public.inventory_invite_codes (
+  id uuid primary key default gen_random_uuid(),
+  inventory_id uuid not null references public.inventories(id) on delete cascade,
+  code text not null unique,
+  label text,
+  role text not null check (role in ('manager', 'staff', 'viewer')),
+  permissions jsonb not null default '{}'::jsonb,
+  expires_at timestamptz,
+  max_uses int check (max_uses is null or max_uses >= 1),
+  use_count int not null default 0,
+  require_approval boolean not null default false,
+  revoked_at timestamptz,
+  created_by_user_id uuid not null references auth.users(id) on delete cascade,
+  created_by_username text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_invite_codes_inventory
+  on public.inventory_invite_codes(inventory_id, created_at desc);
+
+create table if not exists public.inventory_invitations (
+  id uuid primary key default gen_random_uuid(),
+  inventory_id uuid not null references public.inventories(id) on delete cascade,
+  kind text not null check (kind in ('direct', 'code_request')),
+  invitee_user_id uuid not null references auth.users(id) on delete cascade,
+  invitee_username text not null,
+  role text not null check (role in ('manager', 'staff', 'viewer')),
+  permissions jsonb not null default '{}'::jsonb,
+  status text not null default 'pending'
+    check (status in ('pending', 'accepted', 'declined', 'revoked', 'expired', 'rejected')),
+  invite_code_id uuid references public.inventory_invite_codes(id) on delete set null,
+  message text,
+  invited_by_user_id uuid not null references auth.users(id) on delete cascade,
+  invited_by_username text not null,
+  expires_at timestamptz,
+  responded_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists uq_invitation_pending
+  on public.inventory_invitations (inventory_id, invitee_user_id)
+  where status = 'pending';
+
+create index if not exists idx_invitations_inventory_status
+  on public.inventory_invitations(inventory_id, status, created_at desc);
+
+create index if not exists idx_invitations_invitee_status
+  on public.inventory_invitations(invitee_user_id, status, created_at desc);
+
+create table if not exists public.inventory_invite_redemptions (
+  id uuid primary key default gen_random_uuid(),
+  invite_code_id uuid not null references public.inventory_invite_codes(id) on delete cascade,
+  inventory_id uuid not null references public.inventories(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  username text not null,
+  result text not null check (result in ('joined', 'pending_approval')),
+  created_at timestamptz not null default now(),
+  unique (invite_code_id, user_id)
+);
+
+create index if not exists idx_invite_redemptions_code
+  on public.inventory_invite_redemptions(invite_code_id, created_at desc);
+
+create table if not exists public.invite_code_attempts (
+  id bigserial primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  success boolean not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_invite_attempts_user_time
+  on public.invite_code_attempts(user_id, created_at desc);
+
+alter table public.inventory_invite_codes enable row level security;
+alter table public.inventory_invitations enable row level security;
+alter table public.inventory_invite_redemptions enable row level security;
+alter table public.invite_code_attempts enable row level security;
+
+drop policy if exists "Managers read invite codes" on public.inventory_invite_codes;
+create policy "Managers read invite codes"
+  on public.inventory_invite_codes for select to authenticated
+  using (public.has_inventory_permission(inventory_id, 'manage_members'));
+
+drop policy if exists "Managers or invitee read invitations" on public.inventory_invitations;
+create policy "Managers or invitee read invitations"
+  on public.inventory_invitations for select to authenticated
+  using (
+    public.has_inventory_permission(inventory_id, 'manage_members')
+    or invitee_user_id = auth.uid()
+  );
+
+drop policy if exists "Managers read invite redemptions" on public.inventory_invite_redemptions;
+create policy "Managers read invite redemptions"
+  on public.inventory_invite_redemptions for select to authenticated
+  using (public.has_inventory_permission(inventory_id, 'manage_members'));
+
+-- Migration ข้อมูลเดิม (inventory_members ที่ status = 'invited') แบบ Idempotent
+do $$
+declare
+  m record;
+  v_profile_id uuid;
+  v_profile_username text;
+  v_inviter_id uuid;
+  v_inviter_username text;
+begin
+  for m in
+    select im.*, i.owner_id, i.owner_username
+    from public.inventory_members im
+    join public.inventories i on i.id = im.inventory_id
+    where im.status = 'invited'
+  loop
+    select id, username into v_profile_id, v_profile_username
+    from public.profiles
+    where lower(username) = lower(m.username)
+    limit 1;
+
+    if v_profile_id is not null and m.role in ('manager', 'staff', 'viewer') then
+      select id, username into v_inviter_id, v_inviter_username
+      from public.profiles
+      where lower(username) = lower(m.invited_by)
+      limit 1;
+
+      insert into public.inventory_invitations (
+        inventory_id, kind, invitee_user_id, invitee_username,
+        role, permissions, status, invited_by_user_id, invited_by_username,
+        expires_at, created_at
+      )
+      values (
+        m.inventory_id, 'direct', v_profile_id, v_profile_username,
+        m.role, m.permissions, 'pending',
+        coalesce(v_inviter_id, m.owner_id),
+        coalesce(v_inviter_username, m.invited_by, m.owner_username),
+        now() + interval '7 days',
+        m.joined_at
+      )
+      on conflict (inventory_id, invitee_user_id) where status = 'pending' do nothing;
+    end if;
+
+    delete from public.inventory_members where id = m.id;
+  end loop;
+end $$;
+
+-- Helper functions สำหรับระบบเชิญ
+create or replace function public._normalize_invite_code(p_raw text)
+returns text
+language plpgsql
+immutable
+set search_path = public
+as $$
+declare
+  v_clean text;
+begin
+  v_clean := regexp_replace(upper(trim(coalesce(p_raw, ''))), '[\s-]+', '', 'g');
+  if v_clean ~ '^KTN[ABCDEFGHJKMNPQRSTVWXYZ23456789]{8}$' then
+    return v_clean;
+  elsif v_clean ~ '^[ABCDEFGHJKMNPQRSTVWXYZ23456789]{8}$' then
+    return 'KTN' || v_clean;
+  end if;
+  return null;
+end;
+$$;
+
+create or replace function public._format_invite_code(p_norm text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when p_norm is null or length(p_norm) <> 11 then p_norm
+    else substr(p_norm, 1, 3) || '-' || substr(p_norm, 4, 4) || '-' || substr(p_norm, 8, 4)
+  end;
+$$;
+
+create or replace function public._generate_invite_code()
+returns text
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_alphabet constant text := 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+  v_bytes bytea;
+  v_code text;
+  i int;
+begin
+  loop
+    v_bytes := gen_random_bytes(8);
+    v_code := 'KTN';
+    for i in 0..7 loop
+      v_code := v_code || substr(v_alphabet, (get_byte(v_bytes, i) % 30) + 1, 1);
+    end loop;
+    exit when not exists (
+      select 1 from public.inventory_invite_codes where code = v_code
+    );
+  end loop;
+  return v_code;
+end;
+$$;
+
+create or replace function public._sanitize_permissions(p_perms jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'view_cost_price', coalesce((p_perms->>'view_cost_price')::boolean, false),
+    'manage_products', coalesce((p_perms->>'manage_products')::boolean, false),
+    'stock_in', coalesce((p_perms->>'stock_in')::boolean, false),
+    'stock_out', coalesce((p_perms->>'stock_out')::boolean, false),
+    'stock_adjust', coalesce((p_perms->>'stock_adjust')::boolean, false),
+    'manage_categories', coalesce((p_perms->>'manage_categories')::boolean, false),
+    'manage_suppliers', coalesce((p_perms->>'manage_suppliers')::boolean, false),
+    'export_data', coalesce((p_perms->>'export_data')::boolean, false),
+    'manage_members', coalesce((p_perms->>'manage_members')::boolean, false),
+    'manage_settings', coalesce((p_perms->>'manage_settings')::boolean, false)
+  );
+$$;
+
+create or replace function public._validate_invite_grant(
+  p_inventory_id uuid,
+  p_role text,
+  p_perms jsonb
+)
+returns text
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_is_owner boolean := false;
+  v_actor_perms jsonb := '{}'::jsonb;
+  v_key text;
+  v_keys text[] := array[
+    'view_cost_price', 'manage_products', 'stock_in', 'stock_out',
+    'stock_adjust', 'manage_categories', 'manage_suppliers',
+    'export_data', 'manage_members', 'manage_settings'
+  ];
+begin
+  if v_uid is null then
+    return 'UNAUTHORIZED';
+  end if;
+
+  if not public.has_inventory_permission(p_inventory_id, 'manage_members') then
+    return 'FORBIDDEN';
+  end if;
+
+  if p_role not in ('manager', 'staff', 'viewer') then
+    return 'ROLE_NOT_ALLOWED';
+  end if;
+
+  select exists (
+    select 1 from public.inventories where id = p_inventory_id and owner_id = v_uid
+  ) or exists (
+    select 1 from public.inventory_members
+    where inventory_id = p_inventory_id and user_id = v_uid and role = 'owner'
+  ) into v_is_owner;
+
+  if not v_is_owner then
+    if p_role = 'manager' then
+      return 'ROLE_NOT_ALLOWED';
+    end if;
+
+    select coalesce(permissions, '{}'::jsonb) into v_actor_perms
+    from public.inventory_members
+    where inventory_id = p_inventory_id and user_id = v_uid
+    limit 1;
+
+    foreach v_key in array v_keys loop
+      if coalesce((p_perms->>v_key)::boolean, false) = true
+         and coalesce((v_actor_perms->>v_key)::boolean, false) = false then
+        return 'PERMISSION_CEILING';
+      end if;
+    end loop;
+  end if;
+
+  return null;
+end;
+$$;
+
+create or replace function public._compute_invite_expiry(p_expiry jsonb)
+returns timestamptz
+language plpgsql
+volatile
+set search_path = public
+as $$
+declare
+  v_val int;
+  v_unit text;
+  v_mins int;
+begin
+  if p_expiry is null or jsonb_typeof(p_expiry) = 'null' then
+    return null;
+  end if;
+
+  v_val := (p_expiry->>'value')::int;
+  v_unit := p_expiry->>'unit';
+
+  if v_val is null or v_val <= 0 or v_unit not in ('minutes', 'hours', 'days') then
+    raise exception 'INVALID_EXPIRY';
+  end if;
+
+  v_mins := case v_unit
+    when 'minutes' then v_val
+    when 'hours' then v_val * 60
+    when 'days' then v_val * 1440
+  end;
+
+  if v_mins < 5 or v_mins > 129600 then
+    raise exception 'INVALID_EXPIRY';
+  end if;
+
+  return now() + make_interval(mins => v_mins);
+end;
+$$;
+
+create or replace function public._check_invite_rate_limit(p_user_id uuid)
+returns int
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+declare
+  v_count int;
+  v_oldest timestamptz;
+begin
+  select count(*), min(created_at)
+  into v_count, v_oldest
+  from public.invite_code_attempts
+  where user_id = p_user_id
+    and success = false
+    and created_at >= now() - interval '15 minutes';
+
+  if v_count >= 10 and v_oldest is not null then
+    return greatest(1, ceil(extract(epoch from (v_oldest + interval '15 minutes' - now())))::int);
+  end if;
+
+  return 0;
+end;
+$$;
+
+-- RPC 1: ค้นหาผู้ใช้ที่เชิญได้สำหรับ Autocomplete
+create or replace function public.search_invitable_users(p_inventory_id uuid, p_query text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_q text;
+  v_rows jsonb;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  if not public.has_inventory_permission(p_inventory_id, 'manage_members') then
+    return jsonb_build_object('ok', false, 'error', 'FORBIDDEN');
+  end if;
+
+  v_q := regexp_replace(lower(trim(coalesce(p_query, ''))), '^@+', '');
+  if length(v_q) < 2 then
+    return jsonb_build_object('ok', true, 'data', '[]'::jsonb);
+  end if;
+
+  -- Lazy expiry สำหรับคำเชิญที่หมดอายุแล้วในคลังนี้
+  update public.inventory_invitations
+    set status = 'expired'
+    where inventory_id = p_inventory_id
+      and status = 'pending'
+      and expires_at is not null
+      and expires_at <= now();
+
+  select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb) into v_rows
+  from (
+    select
+      p.id as "userId",
+      p.username as "username",
+      p.display_name as "displayName",
+      case
+        when p.id = v_uid then 'self'
+        when exists (
+          select 1 from public.inventory_members im
+          where im.inventory_id = p_inventory_id
+            and (im.user_id = p.id or lower(im.username) = lower(p.username))
+            and im.status = 'active'
+        ) or exists (
+          select 1 from public.inventories inv
+          where inv.id = p_inventory_id and inv.owner_id = p.id
+        ) then 'already_member'
+        when exists (
+          select 1 from public.inventory_invitations ii
+          where ii.inventory_id = p_inventory_id
+            and ii.invitee_user_id = p.id
+            and ii.status = 'pending'
+        ) then 'pending_invite'
+        else 'available'
+      end as "state"
+    from public.profiles p
+    where lower(p.username) like '%' || v_q || '%'
+       or lower(coalesce(p.display_name, '')) like '%' || v_q || '%'
+    order by
+      case when lower(p.username) like v_q || '%' then 0 else 1 end,
+      p.username asc
+    limit 8
+  ) t;
+
+  return jsonb_build_object('ok', true, 'data', v_rows);
+end;
+$$;
+
+-- RPC 2: เชิญสมาชิกตรงด้วย @username
+create or replace function public.invite_member_by_username(p_body jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_inv_id uuid := (p_body->>'inventoryId')::uuid;
+  v_raw_username text := coalesce(p_body->>'username', '');
+  v_clean_username text;
+  v_role text := p_body->>'role';
+  v_perms jsonb := public._sanitize_permissions(coalesce(p_body->'permissions', '{}'::jsonb));
+  v_msg text := nullif(left(trim(coalesce(p_body->>'message', '')), 200), '');
+  v_exp_days int := greatest(1, least(90, coalesce((p_body->>'expiresInDays')::int, 7)));
+  v_err text;
+  v_target record;
+  v_actor_username text;
+  v_inv record;
+begin
+  v_err := public._validate_invite_grant(v_inv_id, v_role, v_perms);
+  if v_err is not null then
+    return jsonb_build_object('ok', false, 'error', v_err);
+  end if;
+
+  v_clean_username := regexp_replace(lower(trim(v_raw_username)), '^@+', '');
+  select id, username, display_name into v_target
+  from public.profiles
+  where lower(username) = v_clean_username
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'USER_NOT_FOUND');
+  end if;
+
+  if v_target.id = v_uid then
+    return jsonb_build_object('ok', false, 'error', 'CANNOT_INVITE_SELF');
+  end if;
+
+  if exists (
+    select 1 from public.inventories where id = v_inv_id and owner_id = v_target.id
+  ) or exists (
+    select 1 from public.inventory_members
+    where inventory_id = v_inv_id
+      and (user_id = v_target.id or lower(username) = lower(v_target.username))
+      and status = 'active'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'ALREADY_MEMBER');
+  end if;
+
+  update public.inventory_invitations
+    set status = 'expired'
+    where inventory_id = v_inv_id
+      and invitee_user_id = v_target.id
+      and status = 'pending'
+      and expires_at is not null
+      and expires_at <= now();
+
+  if exists (
+    select 1 from public.inventory_invitations
+    where inventory_id = v_inv_id
+      and invitee_user_id = v_target.id
+      and status = 'pending'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'ALREADY_INVITED');
+  end if;
+
+  select username into v_actor_username from public.profiles where id = v_uid;
+
+  insert into public.inventory_invitations (
+    inventory_id, kind, invitee_user_id, invitee_username,
+    role, permissions, status, message,
+    invited_by_user_id, invited_by_username, expires_at
+  )
+  values (
+    v_inv_id, 'direct', v_target.id, v_target.username,
+    v_role, v_perms, 'pending', v_msg,
+    v_uid, coalesce(v_actor_username, 'user'),
+    now() + make_interval(days => v_exp_days)
+  )
+  returning * into v_inv;
+
+  return jsonb_build_object(
+    'ok', true,
+    'data', jsonb_build_object(
+      'id', v_inv.id,
+      'inventoryId', v_inv.inventory_id,
+      'kind', v_inv.kind,
+      'inviteeUserId', v_inv.invitee_user_id,
+      'inviteeUsername', v_inv.invitee_username,
+      'role', v_inv.role,
+      'permissions', v_inv.permissions,
+      'status', v_inv.status,
+      'message', v_inv.message,
+      'invitedByUsername', v_inv.invited_by_username,
+      'expiresAt', v_inv.expires_at,
+      'createdAt', v_inv.created_at
+    )
+  );
+end;
+$$;
+
+-- RPC 3: ผู้ถูกเชิญตอบรับ / ปฏิเสธคำเชิญ
+create or replace function public.respond_invitation(p_invitation_id uuid, p_accept boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_inv record;
+  v_display_name text;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  select * into v_inv
+  from public.inventory_invitations
+  where id = p_invitation_id
+  for update;
+
+  if not found or v_inv.invitee_user_id <> v_uid or v_inv.kind <> 'direct' then
+    return jsonb_build_object('ok', false, 'error', 'FORBIDDEN');
+  end if;
+
+  if v_inv.status <> 'pending' then
+    return jsonb_build_object('ok', false, 'error', 'INVITATION_NOT_PENDING');
+  end if;
+
+  if v_inv.expires_at is not null and v_inv.expires_at <= now() then
+    update public.inventory_invitations
+      set status = 'expired', responded_at = now()
+      where id = v_inv.id;
+    return jsonb_build_object('ok', false, 'error', 'INVITATION_EXPIRED');
+  end if;
+
+  if p_accept then
+    select display_name into v_display_name from public.profiles where id = v_uid;
+
+    insert into public.inventory_members (
+      inventory_id, user_id, username, display_name, role, permissions, status, invited_by, joined_at
+    )
+    values (
+      v_inv.inventory_id, v_uid, lower(v_inv.invitee_username),
+      coalesce(v_display_name, v_inv.invitee_username),
+      v_inv.role, v_inv.permissions, 'active', v_inv.invited_by_username, now()
+    )
+    on conflict (inventory_id, username) do update
+      set user_id = excluded.user_id,
+          display_name = coalesce(excluded.display_name, public.inventory_members.display_name),
+          role = excluded.role,
+          permissions = excluded.permissions,
+          status = 'active',
+          invited_by = excluded.invited_by,
+          joined_at = now();
+
+    update public.inventory_invitations
+      set status = 'accepted', responded_at = now()
+      where id = v_inv.id;
+
+    return jsonb_build_object('ok', true, 'inventoryId', v_inv.inventory_id, 'accepted', true);
+  else
+    update public.inventory_invitations
+      set status = 'declined', responded_at = now()
+      where id = v_inv.id;
+
+    return jsonb_build_object('ok', true, 'inventoryId', v_inv.inventory_id, 'accepted', false);
+  end if;
+end;
+$$;
+
+-- RPC 4: สร้างโค้ดเชิญ
+create or replace function public.create_invite_code(p_body jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_inv_id uuid := (p_body->>'inventoryId')::uuid;
+  v_role text := p_body->>'role';
+  v_perms jsonb := public._sanitize_permissions(coalesce(p_body->'permissions', '{}'::jsonb));
+  v_max_uses int := case
+    when p_body->'maxUses' is null or jsonb_typeof(p_body->'maxUses') = 'null' then null
+    else (p_body->>'maxUses')::int
+  end;
+  v_require_approval boolean := coalesce((p_body->>'requireApproval')::boolean, false);
+  v_label text := nullif(left(trim(coalesce(p_body->>'label', '')), 60), '');
+  v_expires_at timestamptz;
+  v_active_count int;
+  v_err text;
+  v_code text;
+  v_actor_username text;
+  v_row record;
+begin
+  v_err := public._validate_invite_grant(v_inv_id, v_role, v_perms);
+  if v_err is not null then
+    return jsonb_build_object('ok', false, 'error', v_err);
+  end if;
+
+  if v_max_uses is not null and (v_max_uses < 1 or v_max_uses > 500) then
+    return jsonb_build_object('ok', false, 'error', 'INVALID_FORMAT');
+  end if;
+
+  select count(*) into v_active_count
+  from public.inventory_invite_codes
+  where inventory_id = v_inv_id
+    and revoked_at is null
+    and (expires_at is null or expires_at > now())
+    and (max_uses is null or use_count < max_uses);
+
+  if v_active_count >= 20 then
+    return jsonb_build_object('ok', false, 'error', 'CODE_LIMIT_REACHED');
+  end if;
+
+  begin
+    v_expires_at := public._compute_invite_expiry(p_body->'expiry');
+  exception when others then
+    return jsonb_build_object('ok', false, 'error', 'INVALID_FORMAT');
+  end;
+
+  v_code := public._generate_invite_code();
+  select username into v_actor_username from public.profiles where id = v_uid;
+
+  insert into public.inventory_invite_codes (
+    inventory_id, code, label, role, permissions,
+    expires_at, max_uses, require_approval,
+    created_by_user_id, created_by_username
+  )
+  values (
+    v_inv_id, v_code, v_label, v_role, v_perms,
+    v_expires_at, v_max_uses, v_require_approval,
+    v_uid, coalesce(v_actor_username, 'user')
+  )
+  returning * into v_row;
+
+  return jsonb_build_object(
+    'ok', true,
+    'data', jsonb_build_object(
+      'id', v_row.id,
+      'inventoryId', v_row.inventory_id,
+      'code', public._format_invite_code(v_row.code),
+      'label', v_row.label,
+      'role', v_row.role,
+      'permissions', v_row.permissions,
+      'expiresAt', v_row.expires_at,
+      'maxUses', v_row.max_uses,
+      'useCount', v_row.use_count,
+      'requireApproval', v_row.require_approval,
+      'status', 'active',
+      'createdByUsername', v_row.created_by_username,
+      'createdAt', v_row.created_at
+    )
+  );
+end;
+$$;
+
+-- RPC 5: แก้ไขโค้ดเชิญ (ไม่ให้แก้ role / permissions หลังสร้าง)
+create or replace function public.update_invite_code(p_body jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_code_id uuid := (p_body->>'codeId')::uuid;
+  v_row record;
+  v_new_label text;
+  v_new_expires timestamptz;
+  v_new_max_uses int;
+  v_new_req boolean;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  select * into v_row
+  from public.inventory_invite_codes
+  where id = v_code_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'CODE_NOT_FOUND');
+  end if;
+
+  if not public.has_inventory_permission(v_row.inventory_id, 'manage_members') then
+    return jsonb_build_object('ok', false, 'error', 'FORBIDDEN');
+  end if;
+
+  if v_row.revoked_at is not null then
+    return jsonb_build_object('ok', false, 'error', 'CODE_REVOKED');
+  end if;
+
+  v_new_label := case
+    when p_body ? 'label' then nullif(left(trim(coalesce(p_body->>'label', '')), 60), '')
+    else v_row.label
+  end;
+
+  if p_body ? 'expiry' then
+    begin
+      v_new_expires := public._compute_invite_expiry(p_body->'expiry');
+    exception when others then
+      return jsonb_build_object('ok', false, 'error', 'INVALID_FORMAT');
+    end;
+  else
+    v_new_expires := v_row.expires_at;
+  end if;
+
+  if p_body ? 'maxUses' then
+    if p_body->'maxUses' is null or jsonb_typeof(p_body->'maxUses') = 'null' then
+      v_new_max_uses := null;
+    else
+      v_new_max_uses := (p_body->>'maxUses')::int;
+      if v_new_max_uses < greatest(1, v_row.use_count) or v_new_max_uses > 500 then
+        return jsonb_build_object('ok', false, 'error', 'INVALID_FORMAT');
+      end if;
+    end if;
+  else
+    v_new_max_uses := v_row.max_uses;
+  end if;
+
+  v_new_req := case
+    when p_body ? 'requireApproval' then coalesce((p_body->>'requireApproval')::boolean, false)
+    else v_row.require_approval
+  end;
+
+  update public.inventory_invite_codes
+    set label = v_new_label,
+        expires_at = v_new_expires,
+        max_uses = v_new_max_uses,
+        require_approval = v_new_req
+    where id = v_row.id
+    returning * into v_row;
+
+  return jsonb_build_object(
+    'ok', true,
+    'data', jsonb_build_object(
+      'id', v_row.id,
+      'inventoryId', v_row.inventory_id,
+      'code', public._format_invite_code(v_row.code),
+      'label', v_row.label,
+      'role', v_row.role,
+      'permissions', v_row.permissions,
+      'expiresAt', v_row.expires_at,
+      'maxUses', v_row.max_uses,
+      'useCount', v_row.use_count,
+      'requireApproval', v_row.require_approval,
+      'createdByUsername', v_row.created_by_username,
+      'createdAt', v_row.created_at,
+      'revokedAt', v_row.revoked_at
+    )
+  );
+end;
+$$;
+
+-- RPC 6: ยกเลิกโค้ดเชิญ
+create or replace function public.revoke_invite_code(p_code_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row record;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  select * into v_row from public.inventory_invite_codes where id = p_code_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'CODE_NOT_FOUND');
+  end if;
+
+  if not public.has_inventory_permission(v_row.inventory_id, 'manage_members') then
+    return jsonb_build_object('ok', false, 'error', 'FORBIDDEN');
+  end if;
+
+  update public.inventory_invite_codes
+    set revoked_at = coalesce(revoked_at, now())
+    where id = p_code_id;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- RPC 7: ตรวจสอบตัวอย่างโค้ดเชิญก่อนเข้าร่วม (ไม่เพิ่ม use_count)
+create or replace function public.preview_invite_code(p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_norm text;
+  v_retry int;
+  v_code record;
+  v_inv record;
+  v_member_count int;
+  v_already_member boolean := false;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  v_norm := public._normalize_invite_code(p_code);
+  if v_norm is null then
+    return jsonb_build_object('ok', false, 'error', 'INVALID_FORMAT');
+  end if;
+
+  v_retry := public._check_invite_rate_limit(v_uid);
+  if v_retry > 0 then
+    return jsonb_build_object('ok', false, 'error', 'RATE_LIMITED', 'retryAfterSeconds', v_retry);
+  end if;
+
+  select * into v_code from public.inventory_invite_codes where code = v_norm;
+  if not found then
+    insert into public.invite_code_attempts (user_id, success) values (v_uid, false);
+    return jsonb_build_object('ok', false, 'error', 'CODE_NOT_FOUND');
+  end if;
+
+  if v_code.revoked_at is not null then
+    return jsonb_build_object('ok', false, 'error', 'CODE_REVOKED');
+  end if;
+
+  if v_code.expires_at is not null and v_code.expires_at <= now() then
+    return jsonb_build_object('ok', false, 'error', 'CODE_EXPIRED');
+  end if;
+
+  if v_code.max_uses is not null and v_code.use_count >= v_code.max_uses then
+    return jsonb_build_object('ok', false, 'error', 'CODE_EXHAUSTED');
+  end if;
+
+  select id, name, code, owner_id, owner_username into v_inv
+  from public.inventories
+  where id = v_code.inventory_id;
+
+  select count(*) into v_member_count
+  from public.inventory_members
+  where inventory_id = v_code.inventory_id and status = 'active';
+
+  v_already_member := (v_inv.owner_id = v_uid) or exists (
+    select 1 from public.inventory_members
+    where inventory_id = v_code.inventory_id and user_id = v_uid and status = 'active'
+  );
+
+  return jsonb_build_object(
+    'ok', true,
+    'data', jsonb_build_object(
+      'inventoryId', v_inv.id,
+      'inventoryName', v_inv.name,
+      'inventoryCode', v_inv.code,
+      'ownerUsername', v_inv.owner_username,
+      'memberCount', greatest(1, v_member_count),
+      'role', v_code.role,
+      'permissions', v_code.permissions,
+      'requireApproval', v_code.require_approval,
+      'expiresAt', v_code.expires_at,
+      'alreadyMember', v_already_member
+    )
+  );
+end;
+$$;
+
+-- RPC 8: ใช้โค้ดเชิญเข้าร่วมคลัง (Atomic Transaction เดียว พร้อม FOR UPDATE + Rate Limit)
+create or replace function public.redeem_invite_code(p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_norm text;
+  v_retry int;
+  v_code record;
+  v_inv record;
+  v_profile record;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  v_norm := public._normalize_invite_code(p_code);
+  if v_norm is null then
+    return jsonb_build_object('ok', false, 'error', 'INVALID_FORMAT');
+  end if;
+
+  v_retry := public._check_invite_rate_limit(v_uid);
+  if v_retry > 0 then
+    return jsonb_build_object('ok', false, 'error', 'RATE_LIMITED', 'retryAfterSeconds', v_retry);
+  end if;
+
+  select * into v_code
+  from public.inventory_invite_codes
+  where code = v_norm
+  for update;
+
+  if not found then
+    insert into public.invite_code_attempts (user_id, success) values (v_uid, false);
+    return jsonb_build_object('ok', false, 'error', 'CODE_NOT_FOUND');
+  end if;
+
+  if v_code.revoked_at is not null then
+    return jsonb_build_object('ok', false, 'error', 'CODE_REVOKED');
+  end if;
+
+  if v_code.expires_at is not null and v_code.expires_at <= now() then
+    return jsonb_build_object('ok', false, 'error', 'CODE_EXPIRED');
+  end if;
+
+  if v_code.max_uses is not null and v_code.use_count >= v_code.max_uses then
+    return jsonb_build_object('ok', false, 'error', 'CODE_EXHAUSTED');
+  end if;
+
+  select id, name, owner_id into v_inv
+  from public.inventories
+  where id = v_code.inventory_id;
+
+  select id, username, display_name into v_profile
+  from public.profiles
+  where id = v_uid;
+
+  if v_inv.owner_id = v_uid or exists (
+    select 1 from public.inventory_members
+    where inventory_id = v_code.inventory_id
+      and (user_id = v_uid or (v_profile.username is not null and lower(username) = lower(v_profile.username)))
+      and status = 'active'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'ALREADY_MEMBER', 'inventoryId', v_code.inventory_id);
+  end if;
+
+  if exists (
+    select 1 from public.inventory_invite_redemptions
+    where invite_code_id = v_code.id and user_id = v_uid
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'ALREADY_REQUESTED', 'inventoryId', v_code.inventory_id);
+  end if;
+
+  update public.inventory_invitations
+    set status = 'expired'
+    where inventory_id = v_code.inventory_id
+      and invitee_user_id = v_uid
+      and status = 'pending'
+      and expires_at is not null
+      and expires_at <= now();
+
+  if exists (
+    select 1 from public.inventory_invitations
+    where inventory_id = v_code.inventory_id
+      and invitee_user_id = v_uid
+      and status = 'pending'
+      and kind = 'code_request'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'ALREADY_REQUESTED', 'inventoryId', v_code.inventory_id);
+  end if;
+
+  if v_code.require_approval then
+    -- หากมีคำเชิญ direct pending ของคนเดียวกันในคลังนี้ให้ปิดก่อนเพื่อเลี่ยง unique pending conflict
+    update public.inventory_invitations
+      set status = 'revoked', responded_at = now()
+      where inventory_id = v_code.inventory_id
+        and invitee_user_id = v_uid
+        and status = 'pending';
+
+    insert into public.inventory_invitations (
+      inventory_id, kind, invitee_user_id, invitee_username,
+      role, permissions, status, invite_code_id,
+      invited_by_user_id, invited_by_username, expires_at
+    )
+    values (
+      v_code.inventory_id, 'code_request', v_uid, coalesce(v_profile.username, 'user'),
+      v_code.role, v_code.permissions, 'pending', v_code.id,
+      v_code.created_by_user_id, v_code.created_by_username, v_code.expires_at
+    );
+
+    insert into public.inventory_invite_redemptions (
+      invite_code_id, inventory_id, user_id, username, result
+    )
+    values (
+      v_code.id, v_code.inventory_id, v_uid, coalesce(v_profile.username, 'user'), 'pending_approval'
+    );
+
+    update public.inventory_invite_codes
+      set use_count = use_count + 1
+      where id = v_code.id;
+
+    insert into public.invite_code_attempts (user_id, success) values (v_uid, true);
+
+    return jsonb_build_object(
+      'ok', true,
+      'result', 'pending_approval',
+      'inventoryId', v_code.inventory_id,
+      'inventoryName', v_inv.name
+    );
+  else
+    insert into public.inventory_members (
+      inventory_id, user_id, username, display_name, role, permissions, status, invited_by, joined_at
+    )
+    values (
+      v_code.inventory_id, v_uid, lower(coalesce(v_profile.username, 'user')),
+      coalesce(v_profile.display_name, v_profile.username, 'user'),
+      v_code.role, v_code.permissions, 'active', v_code.created_by_username, now()
+    )
+    on conflict (inventory_id, username) do update
+      set user_id = excluded.user_id,
+          display_name = coalesce(excluded.display_name, public.inventory_members.display_name),
+          role = excluded.role,
+          permissions = excluded.permissions,
+          status = 'active',
+          invited_by = excluded.invited_by,
+          joined_at = now();
+
+    insert into public.inventory_invite_redemptions (
+      invite_code_id, inventory_id, user_id, username, result
+    )
+    values (
+      v_code.id, v_code.inventory_id, v_uid, coalesce(v_profile.username, 'user'), 'joined'
+    );
+
+    update public.inventory_invite_codes
+      set use_count = use_count + 1
+      where id = v_code.id;
+
+    insert into public.invite_code_attempts (user_id, success) values (v_uid, true);
+
+    return jsonb_build_object(
+      'ok', true,
+      'result', 'joined',
+      'inventoryId', v_code.inventory_id,
+      'inventoryName', v_inv.name
+    );
+  end if;
+end;
+$$;
+
+-- RPC 9: ผู้จัดการอนุมัติ / ปฏิเสธคำขอเข้าคลังจากโค้ด
+create or replace function public.review_join_request(p_invitation_id uuid, p_approve boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_inv record;
+  v_display_name text;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  select * into v_inv
+  from public.inventory_invitations
+  where id = p_invitation_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'INVITATION_NOT_PENDING');
+  end if;
+
+  if not public.has_inventory_permission(v_inv.inventory_id, 'manage_members') then
+    return jsonb_build_object('ok', false, 'error', 'FORBIDDEN');
+  end if;
+
+  if v_inv.kind <> 'code_request' or v_inv.status <> 'pending' then
+    return jsonb_build_object('ok', false, 'error', 'INVITATION_NOT_PENDING');
+  end if;
+
+  if p_approve then
+    select display_name into v_display_name from public.profiles where id = v_inv.invitee_user_id;
+
+    insert into public.inventory_members (
+      inventory_id, user_id, username, display_name, role, permissions, status, invited_by, joined_at
+    )
+    values (
+      v_inv.inventory_id, v_inv.invitee_user_id, lower(v_inv.invitee_username),
+      coalesce(v_display_name, v_inv.invitee_username),
+      v_inv.role, v_inv.permissions, 'active', v_inv.invited_by_username, now()
+    )
+    on conflict (inventory_id, username) do update
+      set user_id = excluded.user_id,
+          display_name = coalesce(excluded.display_name, public.inventory_members.display_name),
+          role = excluded.role,
+          permissions = excluded.permissions,
+          status = 'active',
+          invited_by = excluded.invited_by,
+          joined_at = now();
+
+    update public.inventory_invitations
+      set status = 'accepted', responded_at = now()
+      where id = v_inv.id;
+  else
+    update public.inventory_invitations
+      set status = 'rejected', responded_at = now()
+      where id = v_inv.id;
+  end if;
+
+  return jsonb_build_object('ok', true, 'approved', p_approve);
+end;
+$$;
+
+-- RPC 10: ยกเลิกคำเชิญตรงที่ยัง pending
+create or replace function public.revoke_invitation(p_invitation_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_inv record;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  select * into v_inv
+  from public.inventory_invitations
+  where id = p_invitation_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'INVITATION_NOT_PENDING');
+  end if;
+
+  if not public.has_inventory_permission(v_inv.inventory_id, 'manage_members') then
+    return jsonb_build_object('ok', false, 'error', 'FORBIDDEN');
+  end if;
+
+  if v_inv.kind <> 'direct' or v_inv.status <> 'pending' then
+    return jsonb_build_object('ok', false, 'error', 'INVITATION_NOT_PENDING');
+  end if;
+
+  update public.inventory_invitations
+    set status = 'revoked', responded_at = now()
+    where id = v_inv.id;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- RPC 11: ดึงรายการคำเชิญตรงที่รอผู้ใช้นี้ตอบรับ
+create or replace function public.list_my_pending_invitations()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_rows jsonb;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  update public.inventory_invitations
+    set status = 'expired'
+    where invitee_user_id = v_uid
+      and status = 'pending'
+      and expires_at is not null
+      and expires_at <= now();
+
+  select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb) into v_rows
+  from (
+    select
+      ii.id as "id",
+      ii.inventory_id as "inventoryId",
+      inv.name as "inventoryName",
+      inv.code as "inventoryCode",
+      ii.kind as "kind",
+      ii.invitee_user_id as "inviteeUserId",
+      ii.invitee_username as "inviteeUsername",
+      ii.role as "role",
+      ii.permissions as "permissions",
+      ii.status as "status",
+      ii.invite_code_id as "inviteCodeId",
+      ii.message as "message",
+      ii.invited_by_username as "invitedByUsername",
+      ii.expires_at as "expiresAt",
+      ii.responded_at as "respondedAt",
+      ii.created_at as "createdAt"
+    from public.inventory_invitations ii
+    join public.inventories inv on inv.id = ii.inventory_id
+    where ii.invitee_user_id = v_uid
+      and ii.kind = 'direct'
+      and ii.status = 'pending'
+    order by ii.created_at desc
+  ) t;
+
+  return jsonb_build_object('ok', true, 'data', v_rows);
+end;
+$$;
+
+-- RPC 12: อัปเดตบทบาทและสิทธิ์ของสมาชิก (ตรวจ Permission Ceiling + ห้ามแก้ Owner)
+create or replace function public.update_member_permissions(
+  p_member_id uuid,
+  p_role text,
+  p_permissions jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_target record;
+  v_perms jsonb := public._sanitize_permissions(coalesce(p_permissions, '{}'::jsonb));
+  v_err text;
+  v_is_actor_owner boolean := false;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'error', 'UNAUTHORIZED');
+  end if;
+
+  select * into v_target
+  from public.inventory_members
+  where id = p_member_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'FORBIDDEN');
+  end if;
+
+  if v_target.role = 'owner' then
+    return jsonb_build_object('ok', false, 'error', 'ROLE_NOT_ALLOWED');
+  end if;
+
+  select exists (
+    select 1 from public.inventories where id = v_target.inventory_id and owner_id = v_uid
+  ) or exists (
+    select 1 from public.inventory_members
+    where inventory_id = v_target.inventory_id and user_id = v_uid and role = 'owner'
+  ) into v_is_actor_owner;
+
+  if not v_is_actor_owner and v_target.role = 'manager' then
+    return jsonb_build_object('ok', false, 'error', 'ROLE_NOT_ALLOWED');
+  end if;
+
+  v_err := public._validate_invite_grant(v_target.inventory_id, p_role, v_perms);
+  if v_err is not null then
+    return jsonb_build_object('ok', false, 'error', v_err);
+  end if;
+
+  update public.inventory_members
+    set role = p_role,
+        permissions = v_perms
+    where id = p_member_id;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- 9. เปิด Supabase Realtime Publication สำหรับทุกตารางหลัก
 do $$
 declare
   t text;
   tables text[] := array[
     'inventories',
     'inventory_members',
+    'inventory_invitations',
+    'inventory_invite_codes',
+    'inventory_invite_redemptions',
     'categories',
     'warehouses',
     'suppliers',

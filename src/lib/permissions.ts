@@ -1,4 +1,5 @@
 import type {
+  InvitableRole,
   InventoryMember,
   InventoryPermissionKey,
   InventoryRole,
@@ -192,4 +193,41 @@ export function canPerformAction(
 
 export function countEnabledPermissions(permissions: PermissionMap): number {
   return Object.values(permissions).filter(Boolean).length;
+}
+
+export function getInvitableRoles(
+  member: Pick<InventoryMember, 'role' | 'permissions'> | null
+): InvitableRole[] {
+  if (!member) return [];
+  if (member.role === 'owner') return ['manager', 'staff', 'viewer'];
+  if (member.permissions.manage_members) return ['staff', 'viewer'];
+  return [];
+}
+
+export function getGrantablePermissions(
+  member: Pick<InventoryMember, 'role' | 'permissions'> | null
+): PermissionMap {
+  if (!member) return getDefaultPermissionsForRole('viewer');
+  if (member.role === 'owner') return getDefaultPermissionsForRole('owner');
+  if (!member.permissions.manage_members) return getDefaultPermissionsForRole('viewer');
+  return { ...member.permissions };
+}
+
+export function clampPermissionsToMember(
+  perms: PermissionMap,
+  member: Pick<InventoryMember, 'role' | 'permissions'> | null
+): PermissionMap {
+  const grantable = getGrantablePermissions(member);
+  return {
+    view_cost_price: Boolean(perms.view_cost_price && grantable.view_cost_price),
+    manage_products: Boolean(perms.manage_products && grantable.manage_products),
+    stock_in: Boolean(perms.stock_in && grantable.stock_in),
+    stock_out: Boolean(perms.stock_out && grantable.stock_out),
+    stock_adjust: Boolean(perms.stock_adjust && grantable.stock_adjust),
+    manage_categories: Boolean(perms.manage_categories && grantable.manage_categories),
+    manage_suppliers: Boolean(perms.manage_suppliers && grantable.manage_suppliers),
+    export_data: Boolean(perms.export_data && grantable.export_data),
+    manage_members: Boolean(perms.manage_members && grantable.manage_members),
+    manage_settings: Boolean(perms.manage_settings && grantable.manage_settings),
+  };
 }

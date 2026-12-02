@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { createId } from '@/lib/format';
+import { mapInvitationRow, mapInviteCodeRow } from '@/lib/inviteApi';
 import { getDefaultPermissionsForRole } from '@/lib/permissions';
 import { normalizeUsername, supabase } from '@/lib/supabase';
 import type {
@@ -240,8 +241,10 @@ export async function fetchUserInventoryStore(
 
     const invIds = inventories.map((i) => i.id);
 
-    const [membersRes, catsRes, whsRes, supsRes, prodsRes, pwsRes, movsRes, countsRes] = await Promise.all([
+    const [membersRes, invitationsRes, inviteCodesRes, catsRes, whsRes, supsRes, prodsRes, pwsRes, movsRes, countsRes] = await Promise.all([
       supabase.from('inventory_members').select('*').in('inventory_id', invIds),
+      supabase.from('inventory_invitations').select('*').in('inventory_id', invIds).eq('status', 'pending').order('created_at', { ascending: false }),
+      supabase.from('inventory_invite_codes').select('*').in('inventory_id', invIds).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').in('inventory_id', invIds),
       supabase.from('warehouses').select('*').in('inventory_id', invIds),
       supabase.from('suppliers').select('*').in('inventory_id', invIds),
@@ -307,6 +310,8 @@ export async function fetchUserInventoryStore(
       data: {
         inventories,
         members: mappedMembers,
+        invitations: (invitationsRes.data || []).map((r) => mapInvitationRow(r as DbRow)),
+        inviteCodes: (inviteCodesRes.data || []).map((r) => mapInviteCodeRow(r as DbRow)),
         categories: (catsRes.data || []).map((r) => mapCategoryRow(r as DbRow)),
         warehouses: (whsRes.data || []).map((r) => mapWarehouseRow(r as DbRow)),
         suppliers: (supsRes.data || []).map((r) => mapSupplierRow(r as DbRow)),
@@ -587,6 +592,9 @@ export function subscribeToInventoryRealtime(
     'suppliers',
     'stock_counts',
     'inventory_members',
+    'inventory_invitations',
+    'inventory_invite_codes',
+    'inventory_invite_redemptions',
   ];
 
   let channel: RealtimeChannel = client.channel(`ks-inv-${inventoryId}`);
@@ -618,6 +626,34 @@ export function subscribeToInventoryRealtime(
 
   return () => {
     if (debounceTimer) window.clearTimeout(debounceTimer);
+    void client.removeChannel(channel);
+  };
+}
+
+export function subscribeToMyInvitationsRealtime(
+  userId: string,
+  onInviteEvent: (eventType: 'INSERT' | 'UPDATE' | 'DELETE') => void
+): () => void {
+  if (!supabase || !userId) return () => {};
+
+  const client = supabase;
+  const channel = client
+    .channel(`ks-my-invites-${userId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'inventory_invitations',
+        filter: `invitee_user_id=eq.${userId}`,
+      },
+      (payload) => {
+        onInviteEvent(payload.eventType);
+      }
+    )
+    .subscribe();
+
+  return () => {
     void client.removeChannel(channel);
   };
 }

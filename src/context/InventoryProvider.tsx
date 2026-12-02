@@ -25,6 +25,22 @@ import {
   usernameToSupabaseEmail,
 } from '@/lib/supabase';
 import {
+  createInviteCodeRpc,
+  fetchInviteCodeRedemptions,
+  inviteMemberByUsernameRpc,
+  listMyPendingInvitationsRpc,
+  previewInviteCodeRpc,
+  redeemInviteCodeRpc,
+  respondInvitationRpc,
+  reviewJoinRequestRpc,
+  revokeInvitationRpc,
+  revokeInviteCodeRpc,
+  searchInvitableUsersRpc,
+  updateInviteCodeRpc,
+  updateMemberPermissionsRpc,
+} from '@/lib/inviteApi';
+import { getInviteCodeStatus } from '@/lib/inviteCode';
+import {
   commitStockCountInDb,
   createInventoryInDb,
   deleteCategoryInDb,
@@ -36,9 +52,9 @@ import {
   fetchUserInventoryStore,
   recordStockMovementInDb,
   subscribeToInventoryRealtime,
+  subscribeToMyInvitationsRealtime,
   updateInventoryInDb,
   upsertCategoryInDb,
-  upsertMemberInDb,
   upsertProductInDb,
   upsertSupplierInDb,
   upsertWarehouseInDb,
@@ -46,6 +62,7 @@ import {
 import { invalidateInventorySearchCache } from '@/lib/useInventorySearch';
 import type {
   AuthUserInfo,
+  InventoryInvitation,
   InventoryMember,
   InventoryStoreData,
   InventoryWorkspace,
@@ -73,8 +90,13 @@ function mapSupabaseUser(user: User): AuthUserInfo {
 }
 
 function normalizeStoreData(parsed: InventoryStoreData): InventoryStoreData {
-  if (Array.isArray(parsed.warehouseStocks)) return parsed;
-  const derived: ProductWarehouseStock[] = (parsed.products || [])
+  const withInviteArrays: InventoryStoreData = {
+    ...parsed,
+    invitations: Array.isArray(parsed.invitations) ? parsed.invitations : [],
+    inviteCodes: Array.isArray(parsed.inviteCodes) ? parsed.inviteCodes : [],
+  };
+  if (Array.isArray(withInviteArrays.warehouseStocks)) return withInviteArrays;
+  const derived: ProductWarehouseStock[] = (withInviteArrays.products || [])
     .filter((p) => Boolean(p.warehouseId))
     .map((p) => ({
       id: createId('pws'),
@@ -85,7 +107,7 @@ function normalizeStoreData(parsed: InventoryStoreData): InventoryStoreData {
       binLocation: p.binLocation,
       updatedAt: p.updatedAt,
     }));
-  return { ...parsed, warehouseStocks: derived };
+  return { ...withInviteArrays, warehouseStocks: derived };
 }
 
 function upsertWarehouseStockRow(
@@ -156,6 +178,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
   const [localGuestMode, setLocalGuestMode] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
+  const [myPendingInvitations, setMyPendingInvitations] = useState<InventoryInvitation[]>([]);
+  const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(null);
 
   const showToast = useCallback((message: string, variant: ToastVariant = 'success') => {
     if (variant === 'error') {
@@ -236,11 +260,23 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [showToast]
   );
 
+  const refreshMyPendingInvitations = useCallback(async () => {
+    if (!authUser || !supabase) {
+      setMyPendingInvitations([]);
+      return;
+    }
+    const res = await listMyPendingInvitationsRpc();
+    if (res.ok && res.data) {
+      setMyPendingInvitations(res.data);
+    }
+  }, [authUser]);
+
   const applyUserSession = useCallback(
     (user: AuthUserInfo | null) => {
       if (!user) {
         const demoStore = createSampleInventoryStore();
         setStore(demoStore);
+        setMyPendingInvitations([]);
         setActiveInventoryId(demoStore.inventories[0]?.id || '');
         setSyncStatus('local');
         setStoreRevision((r) => r + 1);
@@ -255,6 +291,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setActiveInventoryId(validInv ? validInv.id : cached.inventories[0]?.id || '');
       setStoreRevision((r) => r + 1);
       void syncFromSupabase(user);
+      void listMyPendingInvitationsRpc().then((res) => {
+        if (res.ok && res.data) setMyPendingInvitations(res.data);
+      });
     },
     [syncFromSupabase]
   );
@@ -357,6 +396,17 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, [authUser, effectiveInventoryId, syncFromSupabase]);
 
+  // Subscribe to Realtime incoming direct invitations for current user
+  useEffect(() => {
+    if (!authUser || !supabase) return;
+    return subscribeToMyInvitationsRealtime(authUser.id, (eventType) => {
+      void refreshMyPendingInvitations();
+      if (eventType === 'INSERT') {
+        showToast('คุณได้รับคำเชิญเข้าคลังสินค้าใหม่', 'info');
+      }
+    });
+  }, [authUser, refreshMyPendingInvitations, showToast]);
+
   const selectInventory = useCallback(
     (inventoryId: string) => {
       const target = store.inventories.find((i) => i.id === inventoryId);
@@ -374,6 +424,40 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     () => store.members.filter((m) => m.inventoryId === effectiveInventoryId),
     [store.members, effectiveInventoryId]
   );
+
+  const canUseInvites = Boolean(authUser && supabase && !localGuestMode);
+
+  const activeInvitations = useMemo(
+    () =>
+      (store.invitations || [])
+        .filter((inv) => {
+          if (inv.inventoryId !== effectiveInventoryId || inv.status !== 'pending') return false;
+          if (inv.expiresAt && new Date(inv.expiresAt).getTime() <= Date.now()) return false;
+          return true;
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [store.invitations, effectiveInventoryId]
+  );
+
+  const activeInviteCodes = useMemo(() => {
+    const list = (store.inviteCodes || [])
+      .filter((c) => c.inventoryId === effectiveInventoryId)
+      .map((c) => ({
+        ...c,
+        status: getInviteCodeStatus({
+          revokedAt: c.revokedAt,
+          expiresAt: c.expiresAt,
+          maxUses: c.maxUses,
+          useCount: c.useCount,
+        }),
+      }));
+    return list.sort((a, b) => {
+      const aActive = a.status === 'active' ? 0 : 1;
+      const bActive = b.status === 'active' ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [store.inviteCodes, effectiveInventoryId]);
 
   const currentMembership = useMemo<InventoryMember | null>(() => {
     if (!effectiveInventoryId) return null;
@@ -579,6 +663,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       commitStore((prev) => ({
         inventories: prev.inventories.filter((i) => i.id !== inventoryId),
         members: prev.members.filter((m) => m.inventoryId !== inventoryId),
+        invitations: (prev.invitations || []).filter((inv) => inv.inventoryId !== inventoryId),
+        inviteCodes: (prev.inviteCodes || []).filter((c) => c.inventoryId !== inventoryId),
         categories: prev.categories.filter((c) => c.inventoryId !== inventoryId),
         warehouses: prev.warehouses.filter((w) => w.inventoryId !== inventoryId),
         suppliers: prev.suppliers.filter((s) => s.inventoryId !== inventoryId),
@@ -597,64 +683,289 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [commitStore, effectiveInventoryId, runRemoteMutation, store.inventories]
   );
 
-  // Invite Member & Granular Permission Control
-  const inviteMember: InventoryContextValue['inviteMember'] = useCallback(
-    (input) => {
-      if (!effectiveInventoryId) return { ok: false, error: 'ไม่พบคลังสินค้าที่ใช้งาน' };
-      const cleanedUsername = normalizeUsername(input.username);
-      const duplicate = activeMembers.some(
-        (m) => normalizeUsername(m.username) === cleanedUsername
-      );
-      if (duplicate) {
-        return { ok: false, error: `ผู้ใช้ @${cleanedUsername} เป็นสมาชิกในคลังนี้อยู่แล้ว` };
-      }
-      const newMember: InventoryMember = {
-        id: createId('mem'),
-        inventoryId: effectiveInventoryId,
-        username: cleanedUsername,
-        displayName: input.displayName?.trim() || cleanedUsername,
-        role: input.role,
-        permissions: { ...input.permissions },
-        status: 'invited',
-        invitedBy: currentUsername,
-        joinedAt: new Date().toISOString(),
-      };
-      commitStore((prev) => ({
-        ...prev,
-        members: [...prev.members, newMember],
-      }));
-      runRemoteMutation(
-        () => upsertMemberInDb(newMember),
-        `เชิญ @${cleanedUsername} เข้าสู่คลังเรียบร้อยแล้ว`
-      );
-      return { ok: true };
-    },
-    [activeMembers, commitStore, currentUsername, effectiveInventoryId, runRemoteMutation]
-  );
-
+  // Member Permissions & Remove
   const updateMemberPermissions: InventoryContextValue['updateMemberPermissions'] = useCallback(
-    (memberId, patch) => {
+    async (memberId, patch) => {
       const target = activeMembers.find((m) => m.id === memberId);
       if (!target) return { ok: false, error: 'ไม่พบสมาชิกที่ระบุ' };
       if (target.role === 'owner') {
         return { ok: false, error: 'ไม่สามารถแก้ไขสิทธิ์ของเจ้าของคลังหลักได้' };
       }
-      const updatedMember: InventoryMember = {
-        ...target,
-        role: patch.role ?? target.role,
-        permissions: patch.permissions ? { ...patch.permissions } : target.permissions,
-      };
+      const nextRole = patch.role ?? target.role;
+      const nextPerms = patch.permissions ? { ...patch.permissions } : target.permissions;
+
+      if (!canUseInvites) {
+        const updatedMember: InventoryMember = {
+          ...target,
+          role: nextRole,
+          permissions: nextPerms,
+        };
+        commitStore((prev) => ({
+          ...prev,
+          members: prev.members.map((m) => (m.id === memberId ? updatedMember : m)),
+        }));
+        showToast(`อัปเดตบทบาทและสิทธิ์ของ @${target.username} แล้ว`);
+        return { ok: true };
+      }
+
+      const res = await updateMemberPermissionsRpc(memberId, nextRole, nextPerms);
+      if (!res.ok) {
+        showToast(res.error || 'อัปเดตสิทธิ์ไม่สำเร็จ', 'error');
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+
       commitStore((prev) => ({
         ...prev,
-        members: prev.members.map((m) => (m.id === memberId ? updatedMember : m)),
+        members: prev.members.map((m) =>
+          m.id === memberId ? { ...m, role: nextRole, permissions: nextPerms } : m
+        ),
       }));
-      runRemoteMutation(
-        () => upsertMemberInDb(updatedMember),
-        `อัปเดตบทบาทและสิทธิ์ของ @${target.username} แล้ว`
-      );
+      showToast(`อัปเดตบทบาทและสิทธิ์ของ @${target.username} แล้ว`);
       return { ok: true };
     },
-    [activeMembers, commitStore, runRemoteMutation]
+    [activeMembers, canUseInvites, commitStore, showToast]
+  );
+
+  // Invitation System Actions (Direct @username + Invite Codes)
+  const searchInvitableUsers: InventoryContextValue['searchInvitableUsers'] = useCallback(
+    async (query) => {
+      if (!canUseInvites || !effectiveInventoryId) return [];
+      return searchInvitableUsersRpc(effectiveInventoryId, query);
+    },
+    [canUseInvites, effectiveInventoryId]
+  );
+
+  const inviteMemberByUsername: InventoryContextValue['inviteMemberByUsername'] = useCallback(
+    async (input) => {
+      if (!canUseInvites || !effectiveInventoryId) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อเชิญสมาชิก' };
+      }
+      const res = await inviteMemberByUsernameRpc({
+        inventoryId: effectiveInventoryId,
+        ...input,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+      if (res.data) {
+        const created = res.data;
+        commitStore((prev) => ({
+          ...prev,
+          invitations: [created, ...(prev.invitations || []).filter((i) => i.id !== created.id)],
+        }));
+      }
+      showToast(`ส่งคำเชิญถึง @${input.username.replace(/^@+/, '')} แล้ว`);
+      return { ok: true };
+    },
+    [canUseInvites, commitStore, effectiveInventoryId, showToast]
+  );
+
+  const revokeInvitation: InventoryContextValue['revokeInvitation'] = useCallback(
+    async (invitationId) => {
+      if (!canUseInvites) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อยกเลิกคำเชิญ' };
+      }
+      const res = await revokeInvitationRpc(invitationId);
+      if (!res.ok) {
+        showToast(res.error || 'ยกเลิกคำเชิญไม่สำเร็จ', 'error');
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+      commitStore((prev) => ({
+        ...prev,
+        invitations: (prev.invitations || []).filter((i) => i.id !== invitationId),
+      }));
+      showToast('ยกเลิกคำเชิญเรียบร้อยแล้ว');
+      return { ok: true };
+    },
+    [canUseInvites, commitStore, showToast]
+  );
+
+  const createInviteCode: InventoryContextValue['createInviteCode'] = useCallback(
+    async (input) => {
+      if (!canUseInvites || !effectiveInventoryId) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อสร้างโค้ดเชิญ' };
+      }
+      const res = await createInviteCodeRpc({
+        inventoryId: effectiveInventoryId,
+        ...input,
+      });
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error };
+      }
+      const createdCode = res.data;
+      commitStore((prev) => ({
+        ...prev,
+        inviteCodes: [createdCode, ...(prev.inviteCodes || []).filter((c) => c.id !== createdCode.id)],
+      }));
+      showToast(`สร้างโค้ดเชิญ ${createdCode.code} เรียบร้อยแล้ว`);
+      return { ok: true, code: createdCode };
+    },
+    [canUseInvites, commitStore, effectiveInventoryId, showToast]
+  );
+
+  const updateInviteCode: InventoryContextValue['updateInviteCode'] = useCallback(
+    async (codeId, patch) => {
+      if (!canUseInvites) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อแก้ไขโค้ดเชิญ' };
+      }
+      const res = await updateInviteCodeRpc({ codeId, ...patch });
+      if (!res.ok) {
+        showToast(res.error || 'อัปเดตโค้ดเชิญไม่สำเร็จ', 'error');
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+      if (res.data) {
+        const updated = res.data;
+        commitStore((prev) => ({
+          ...prev,
+          inviteCodes: (prev.inviteCodes || []).map((c) => (c.id === codeId ? updated : c)),
+        }));
+      }
+      showToast('อัปเดตโค้ดเชิญแล้ว');
+      return { ok: true };
+    },
+    [canUseInvites, commitStore, showToast]
+  );
+
+  const revokeInviteCode: InventoryContextValue['revokeInviteCode'] = useCallback(
+    async (codeId) => {
+      if (!canUseInvites) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อยกเลิกโค้ดเชิญ' };
+      }
+      const res = await revokeInviteCodeRpc(codeId);
+      if (!res.ok) {
+        showToast(res.error || 'ยกเลิกโค้ดเชิญไม่สำเร็จ', 'error');
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+      const now = new Date().toISOString();
+      commitStore((prev) => ({
+        ...prev,
+        inviteCodes: (prev.inviteCodes || []).map((c) =>
+          c.id === codeId ? { ...c, revokedAt: now, status: 'revoked' } : c
+        ),
+      }));
+      showToast('ยกเลิกโค้ดเชิญแล้ว');
+      return { ok: true };
+    },
+    [canUseInvites, commitStore, showToast]
+  );
+
+  const listInviteCodeRedemptions: InventoryContextValue['listInviteCodeRedemptions'] = useCallback(
+    async (codeId) => {
+      if (!canUseInvites) return { ok: true, redemptions: [] };
+      const res = await fetchInviteCodeRedemptions(codeId);
+      return res.ok
+        ? { ok: true, redemptions: res.data || [] }
+        : { ok: false, error: res.error };
+    },
+    [canUseInvites]
+  );
+
+  const reviewJoinRequest: InventoryContextValue['reviewJoinRequest'] = useCallback(
+    async (invitationId, approve) => {
+      if (!canUseInvites) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อดำเนินการ' };
+      }
+      const res = await reviewJoinRequestRpc(invitationId, approve);
+      if (!res.ok) {
+        showToast(res.error || 'ดำเนินการไม่สำเร็จ', 'error');
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+      commitStore((prev) => ({
+        ...prev,
+        invitations: (prev.invitations || []).filter((i) => i.id !== invitationId),
+      }));
+      if (authUser) {
+        void syncFromSupabase(authUser);
+      }
+      showToast(approve ? 'อนุมัติคำขอเข้าร่วมคลังแล้ว' : 'ปฏิเสธคำขอเข้าร่วมคลังแล้ว');
+      return { ok: true };
+    },
+    [authUser, canUseInvites, commitStore, showToast, syncFromSupabase]
+  );
+
+  const respondInvitation: InventoryContextValue['respondInvitation'] = useCallback(
+    async (invitationId, accept) => {
+      if (!canUseInvites || !authUser) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อดำเนินการ' };
+      }
+      const targetInv = myPendingInvitations.find((i) => i.id === invitationId);
+      const res = await respondInvitationRpc(invitationId, accept);
+      if (!res.ok) {
+        showToast(res.error || 'ตอบรับคำเชิญไม่สำเร็จ', 'error');
+        await refreshMyPendingInvitations();
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+      setMyPendingInvitations((prev) => prev.filter((i) => i.id !== invitationId));
+      if (accept && res.data?.inventoryId) {
+        await syncFromSupabase(authUser);
+        setActiveInventoryId(res.data.inventoryId);
+        localStorage.setItem(ACTIVE_INV_KEY, res.data.inventoryId);
+        setInventorySwitcherOpen(false);
+        void invalidateInventorySearchCache();
+        showToast(
+          targetInv?.inventoryName
+            ? `เข้าร่วมคลัง "${targetInv.inventoryName}" แล้ว`
+            : 'เข้าร่วมคลังสินค้าเรียบร้อยแล้ว'
+        );
+        return { ok: true, inventoryId: res.data.inventoryId };
+      }
+      showToast('ปฏิเสธคำเชิญแล้ว', 'info');
+      return { ok: true };
+    },
+    [authUser, canUseInvites, myPendingInvitations, refreshMyPendingInvitations, showToast, syncFromSupabase]
+  );
+
+  const previewInviteCode: InventoryContextValue['previewInviteCode'] = useCallback(
+    async (code) => {
+      if (!canUseInvites) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อตรวจสอบโค้ดเชิญ' };
+      }
+      const res = await previewInviteCodeRpc(code);
+      if (!res.ok || !res.data) {
+        return { ok: false, error: res.error, errorCode: res.errorCode };
+      }
+      return { ok: true, preview: res.data };
+    },
+    [canUseInvites]
+  );
+
+  const redeemInviteCode: InventoryContextValue['redeemInviteCode'] = useCallback(
+    async (code) => {
+      if (!canUseInvites || !authUser) {
+        return { ok: false, error: 'ต้องเข้าสู่ระบบเพื่อเข้าร่วมด้วยโค้ดเชิญ' };
+      }
+      const res = await redeemInviteCodeRpc(code);
+      if (!res.ok || !res.data) {
+        return {
+          ok: false,
+          error: res.error,
+          errorCode: res.errorCode,
+          inventoryId: res.inventoryId,
+        };
+      }
+      if (res.data.result === 'joined') {
+        await syncFromSupabase(authUser);
+        await refreshMyPendingInvitations();
+        setActiveInventoryId(res.data.inventoryId);
+        localStorage.setItem(ACTIVE_INV_KEY, res.data.inventoryId);
+        setInventorySwitcherOpen(false);
+        void invalidateInventorySearchCache();
+        showToast(
+          res.data.inventoryName
+            ? `เข้าร่วมคลัง "${res.data.inventoryName}" แล้ว`
+            : 'เข้าร่วมคลังสินค้าเรียบร้อยแล้ว'
+        );
+      } else {
+        showToast('ส่งคำขอเข้าร่วมคลังแล้ว กรุณารอผู้จัดการอนุมัติ', 'info');
+      }
+      return {
+        ok: true,
+        result: res.data.result,
+        inventoryId: res.data.inventoryId,
+        inventoryName: res.data.inventoryName,
+      };
+    },
+    [authUser, canUseInvites, refreshMyPendingInvitations, showToast, syncFromSupabase]
   );
 
   const removeMember: InventoryContextValue['removeMember'] = useCallback(
@@ -1348,6 +1659,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setInventorySwitcherOpen,
     activeMembers,
     currentMembership,
+    activeInvitations,
+    activeInviteCodes,
     categories,
     warehouses,
     suppliers,
@@ -1360,9 +1673,24 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     createInventory,
     updateActiveInventory,
     deleteInventory,
-    inviteMember,
     updateMemberPermissions,
     removeMember,
+    canUseInvites,
+    myPendingInvitations,
+    pendingJoinCode,
+    setPendingJoinCode,
+    searchInvitableUsers,
+    inviteMemberByUsername,
+    revokeInvitation,
+    createInviteCode,
+    updateInviteCode,
+    revokeInviteCode,
+    listInviteCodeRedemptions,
+    reviewJoinRequest,
+    refreshMyPendingInvitations,
+    respondInvitation,
+    previewInviteCode,
+    redeemInviteCode,
     saveProduct,
     deleteProduct,
     recordStockMovement,

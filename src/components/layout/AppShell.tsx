@@ -55,6 +55,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
     activeInventory,
     inventories,
     currentMembership,
+    myPendingInvitations,
     setInventorySwitcherOpen,
     products,
     movements,
@@ -280,7 +281,11 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
         {/* Inventory Switcher Popup Trigger */}
         <div data-tour="inventory-switcher" className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2'}>
           <Tooltip
-            content={`เลือกคลังสินค้า (${activeInventory?.name || '-'})`}
+            content={
+              myPendingInvitations.length > 0
+                ? `เลือกคลังสินค้า (${activeInventory?.name || '-'}) · มี ${myPendingInvitations.length} คำเชิญรอตอบรับ`
+                : `เลือกคลังสินค้า (${activeInventory?.name || '-'})`
+            }
             side="right"
             disabled={!collapsed}
             className="w-full flex"
@@ -288,7 +293,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
             <button
               type="button"
               onClick={() => setInventorySwitcherOpen(true)}
-              className={`w-full flex items-center rounded-lg border border-(--border-hairline) bg-(--bg-subtle) hover:border-(--border-strong) transition-colors text-left ${
+              className={`relative w-full flex items-center rounded-lg border border-(--border-hairline) bg-(--bg-subtle) hover:border-(--border-strong) transition-colors text-left ${
                 collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-2.5 py-2'
               }`}
             >
@@ -306,7 +311,21 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                   </span>
                 )}
               </span>
-              {!collapsed && <ChevronsUpDown size={13} className="shrink-0 text-(--text-muted)" />}
+              {!collapsed && (
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {myPendingInvitations.length > 0 && (
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-(--pastel-rose-bg) px-1 text-[10px] font-mono-num font-bold text-(--pastel-rose-text)">
+                      {myPendingInvitations.length}
+                    </span>
+                  )}
+                  <ChevronsUpDown size={13} className="text-(--text-muted)" />
+                </span>
+              )}
+              {collapsed && myPendingInvitations.length > 0 && (
+                <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-(--pastel-rose-bg) px-1 text-[9.5px] font-mono-num font-bold text-(--pastel-rose-text) ring-2 ring-(--bg-surface)">
+                  {myPendingInvitations.length}
+                </span>
+              )}
             </button>
           </Tooltip>
         </div>
@@ -473,6 +492,11 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 {formatCompactCurrency(canViewCost ? totalCostValue : totalRetailValue)}
               </div>
             </div>
+            {myPendingInvitations.length > 0 && (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-(--pastel-rose-bg) px-1 text-[10px] font-mono-num font-bold text-(--pastel-rose-text)">
+                {myPendingInvitations.length}
+              </span>
+            )}
             <ChevronsUpDown size={13} className="shrink-0 text-(--text-muted)" />
           </button>
 

@@ -3,21 +3,25 @@
 import {
   Building2,
   Check,
+  KeyRound,
   Loader2,
   Package,
   Plus,
   Share2,
   Users,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { normalizeUsername } from '@/lib/supabase';
 import { countEnabledPermissions, ROLE_META } from '@/lib/permissions';
 import { useActionLoading } from '@/lib/useActionLoading';
 import { type FieldErrors, inventoryWorkspaceSchema, validateWithSchema } from '@/schemas';
+import { JoinByCodePanel } from './JoinByCodePanel';
+import { PendingInvitationsList } from './PendingInvitationsList';
 
 export const InventorySwitcherModal: React.FC = () => {
   const {
@@ -27,17 +31,30 @@ export const InventorySwitcherModal: React.FC = () => {
     activeInventoryId,
     selectInventory,
     createInventory,
+    canUseInvites,
+    pendingJoinCode,
+    setPendingJoinCode,
+    refreshMyPendingInvitations,
     store,
     authUser,
   } = useInventory();
 
-  const [creating, setCreating] = useState(false);
+  const [mode, setMode] = useState<'list' | 'create' | 'join'>('list');
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
   const [defaultMinStock, setDefaultMinStock] = useState('5');
   const [allowNegativeStock, setAllowNegativeStock] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+
+  useEffect(() => {
+    if (!inventorySwitcherOpen) return;
+    if (canUseInvites) {
+      void refreshMyPendingInvitations();
+    }
+  }, [canUseInvites, inventorySwitcherOpen, refreshMyPendingInvitations]);
+
+  const effectiveMode = pendingJoinCode ? 'join' : mode;
 
   const currentUserId = authUser?.id || 'local-owner';
   const currentUsername = normalizeUsername(authUser?.username || 'kitten_owner');
@@ -58,6 +75,13 @@ export const InventorySwitcherModal: React.FC = () => {
 
   const createAction = useActionLoading();
 
+  const handleClose = () => {
+    setMode('list');
+    if (pendingJoinCode) setPendingJoinCode(null);
+    setFieldErrors({});
+    setInventorySwitcherOpen(false);
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = validateWithSchema(inventoryWorkspaceSchema, {
@@ -75,7 +99,7 @@ export const InventorySwitcherModal: React.FC = () => {
     await createAction.run(() => {
       const created = createInventory(res.data);
       if (created.ok) {
-        setCreating(false);
+        setMode('list');
         setName('');
         setCode('');
         setDescription('');
@@ -157,19 +181,24 @@ export const InventorySwitcherModal: React.FC = () => {
   return (
     <Modal
       open={inventorySwitcherOpen}
-      onClose={() => {
-        setCreating(false);
-        setInventorySwitcherOpen(false);
-      }}
-      title={creating ? 'สร้างคลังสินค้าใหม่' : 'เลือกคลังสินค้า (Switch Inventory)'}
+      onClose={handleClose}
+      title={
+        effectiveMode === 'create'
+          ? 'สร้างคลังสินค้าใหม่'
+          : effectiveMode === 'join'
+          ? 'เข้าร่วมคลังด้วยโค้ดเชิญ'
+          : 'เลือกคลังสินค้า (Switch Inventory)'
+      }
       subtitle={
-        creating
+        effectiveMode === 'create'
           ? 'แยกสต็อกสินค้า หมวดหมู่ และสิทธิ์สมาชิกเป็นอิสระจากคลังอื่น'
+          : effectiveMode === 'join'
+          ? 'กรอกโค้ด KTN-XXXX-XXXX เพื่อตรวจสอบสิทธิ์และเข้าร่วมคลังของทีม'
           : 'สลับระหว่างคลังของคุณเองและคลังที่ผู้ใช้อื่นเชิญคุณเข้าร่วม'
       }
       maxWidthClass="sm:max-w-xl"
     >
-      {creating ? (
+      {effectiveMode === 'create' ? (
         <form onSubmit={handleCreate} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
@@ -242,7 +271,7 @@ export const InventorySwitcherModal: React.FC = () => {
               type="button"
               disabled={createAction.loading}
               onClick={() => {
-                setCreating(false);
+                setMode('list');
                 setFieldErrors({});
               }}
               className="ks-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
@@ -259,23 +288,57 @@ export const InventorySwitcherModal: React.FC = () => {
             </button>
           </div>
         </form>
+      ) : effectiveMode === 'join' ? (
+        <JoinByCodePanel
+          key={pendingJoinCode || 'join-panel'}
+          initialCode={pendingJoinCode || ''}
+          autoPreviewOnMount={Boolean(pendingJoinCode)}
+          onCancel={() => {
+            setPendingJoinCode(null);
+            setMode('list');
+          }}
+          onJoined={() => {
+            setPendingJoinCode(null);
+            setMode('list');
+            setInventorySwitcherOpen(false);
+          }}
+        />
       ) : (
         <div className="space-y-5">
+          {/* Pending Direct Invitations waiting for response */}
+          <PendingInvitationsList />
+
           {/* Owned Inventories */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
                 <Building2 size={13} />
                 คลังของฉัน ({ownedList.length})
               </div>
-              <button
-                type="button"
-                onClick={() => setCreating(true)}
-                className="ks-btn-primary px-2.5 py-1.5 text-xs inline-flex items-center gap-1.5"
-              >
-                <Plus size={13} />
-                สร้างคลังใหม่
-              </button>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Tooltip
+                  content="ต้องเข้าสู่ระบบเพื่อใช้โค้ดเชิญ"
+                  disabled={canUseInvites}
+                >
+                  <button
+                    type="button"
+                    disabled={!canUseInvites}
+                    onClick={() => setMode('join')}
+                    className="ks-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <KeyRound size={13} />
+                    เข้าร่วมด้วยโค้ดเชิญ
+                  </button>
+                </Tooltip>
+                <button
+                  type="button"
+                  onClick={() => setMode('create')}
+                  className="ks-btn-primary px-2.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus size={13} />
+                  สร้างคลังใหม่
+                </button>
+              </div>
             </div>
 
             <div className="space-y-2">

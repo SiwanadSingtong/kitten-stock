@@ -15,6 +15,93 @@ export type CategoryColor = PastelTone | (string & {});
 
 export type InventoryRole = 'owner' | 'manager' | 'staff' | 'viewer';
 
+export type InvitableRole = Exclude<InventoryRole, 'owner'>;
+
+export type InviteExpiryUnit = 'minutes' | 'hours' | 'days';
+
+export interface InviteExpiry {
+  value: number;
+  unit: InviteExpiryUnit;
+}
+
+export type InvitationStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'revoked'
+  | 'expired'
+  | 'rejected';
+
+export type InvitationKind = 'direct' | 'code_request';
+
+export interface InventoryInvitation {
+  id: string;
+  inventoryId: string;
+  inventoryName?: string;
+  inventoryCode?: string;
+  kind: InvitationKind;
+  inviteeUserId: string;
+  inviteeUsername: string;
+  role: InvitableRole;
+  permissions: PermissionMap;
+  status: InvitationStatus;
+  inviteCodeId?: string;
+  message?: string;
+  invitedByUsername: string;
+  expiresAt?: string;
+  respondedAt?: string;
+  createdAt: string;
+}
+
+export type InviteCodeStatus = 'active' | 'expired' | 'exhausted' | 'revoked';
+
+export interface InventoryInviteCode {
+  id: string;
+  inventoryId: string;
+  code: string;
+  label?: string;
+  role: InvitableRole;
+  permissions: PermissionMap;
+  expiresAt?: string;
+  maxUses?: number;
+  useCount: number;
+  requireApproval: boolean;
+  status: InviteCodeStatus;
+  createdByUsername: string;
+  createdAt: string;
+  revokedAt?: string;
+}
+
+export interface InviteCodeRedemption {
+  id: string;
+  inviteCodeId: string;
+  inventoryId: string;
+  userId: string;
+  username: string;
+  result: 'joined' | 'pending_approval';
+  createdAt: string;
+}
+
+export interface InviteCodePreview {
+  inventoryId: string;
+  inventoryName: string;
+  inventoryCode: string;
+  ownerUsername: string;
+  memberCount: number;
+  role: InvitableRole;
+  permissions: PermissionMap;
+  requireApproval: boolean;
+  expiresAt?: string;
+  alreadyMember: boolean;
+}
+
+export interface InvitableUser {
+  userId: string;
+  username: string;
+  displayName?: string;
+  state: 'available' | 'already_member' | 'pending_invite' | 'self';
+}
+
 export type InventoryPermissionKey =
   | 'view_cost_price'
   | 'manage_products'
@@ -166,6 +253,8 @@ export interface StockCountRecord {
 export interface InventoryStoreData {
   inventories: InventoryWorkspace[];
   members: InventoryMember[];
+  invitations: InventoryInvitation[];
+  inviteCodes: InventoryInviteCode[];
   categories: CategoryItem[];
   warehouses: WarehouseLocation[];
   suppliers: SupplierItem[];
