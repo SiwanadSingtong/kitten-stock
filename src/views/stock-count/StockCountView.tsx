@@ -69,7 +69,7 @@ export const StockCountView: React.FC = () => {
 
   const handleCommit = async () => {
     if (lines.length === 0) {
-      showToast('ไม่มีรายการสินค้าให้ตรวจนับ');
+      showToast('ไม่มีรายการสินค้าให้ตรวจนับ', 'warning');
       return;
     }
     await commitAction.run(() => {

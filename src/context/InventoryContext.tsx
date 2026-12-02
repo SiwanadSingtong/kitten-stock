@@ -25,6 +25,8 @@ export interface AuthActionResult {
   error?: string;
 }
 
+export type ToastVariant = 'success' | 'error' | 'warning' | 'info';
+
 export interface InventoryContextValue {
   // Store & Active Workspace
   store: InventoryStoreData;
@@ -129,8 +131,7 @@ export interface InventoryContextValue {
   signOut: () => Promise<void>;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
-  toastMessage: string | null;
-  showToast: (message: string) => void;
+  showToast: (message: string, variant?: ToastVariant) => void;
 }
 
 export const InventoryContext = createContext<InventoryContextValue | null>(null);

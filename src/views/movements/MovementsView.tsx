@@ -133,21 +133,16 @@ export const MovementsView: React.FC = () => {
     });
     if (!res.ok) {
       setFieldErrors(res.fieldErrors);
-      showToast(res.firstError);
       return;
     }
 
     if (type === 'TRANSFER') {
       if (!warehouseId || !toWarehouseId) {
-        const err = 'กรุณาเลือกจุดจัดเก็บต้นทางและปลายทาง';
-        setFieldErrors({ toWarehouseId: err });
-        showToast(err);
+        setFieldErrors({ toWarehouseId: 'กรุณาเลือกจุดจัดเก็บต้นทางและปลายทาง' });
         return;
       }
       if (warehouseId === toWarehouseId) {
-        const err = 'จุดจัดเก็บต้นทางและปลายทางต้องไม่ซ้ำกัน';
-        setFieldErrors({ toWarehouseId: err });
-        showToast(err);
+        setFieldErrors({ toWarehouseId: 'จุดจัดเก็บต้นทางและปลายทางต้องไม่ซ้ำกัน' });
         return;
       }
     }
@@ -155,7 +150,7 @@ export const MovementsView: React.FC = () => {
     await saveAction.run(() => {
       const result = recordStockMovement(res.data);
       if (!result.ok) {
-        showToast(result.error || 'บันทึกรายการไม่สำเร็จ');
+        showToast(result.error || 'บันทึกรายการไม่สำเร็จ', 'error');
         return;
       }
       setModalOpen(false);

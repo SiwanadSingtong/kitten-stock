@@ -1,8 +1,14 @@
 'use client';
 
 import type { User } from '@supabase/supabase-js';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { InventoryContext, type AuthActionResult, type InventoryContextValue } from '@/context/InventoryContext';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import {
+  InventoryContext,
+  type AuthActionResult,
+  type InventoryContextValue,
+  type ToastVariant,
+} from '@/context/InventoryContext';
 import {
   createEmptyInventoryStore,
   createFreshMemberStore,
@@ -151,15 +157,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [localGuestMode, setLocalGuestMode] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
 
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
-
-  const showToast = useCallback((message: string) => {
-    setToastMessage(message);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => {
-      setToastMessage(null);
-    }, 3200);
+  const showToast = useCallback((message: string, variant: ToastVariant = 'success') => {
+    if (variant === 'error') {
+      toast.error(message);
+    } else if (variant === 'warning') {
+      toast.warning(message);
+    } else if (variant === 'info') {
+      toast.info(message);
+    } else {
+      toast.success(message);
+    }
   }, []);
 
   // Hydrate client state cleanly after mount
@@ -207,7 +214,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const res = await fetchUserInventoryStore(user.id, user.username);
       if (!res.ok || !res.data) {
         setSyncStatus('error');
-        showToast(`ซิงก์ข้อมูลจาก Supabase ไม่สำเร็จ: ${res.error || 'เกิดข้อผิดพลาด'}`);
+        showToast(`ซิงก์ข้อมูลจาก Supabase ไม่สำเร็จ: ${res.error || 'เกิดข้อผิดพลาด'}`, 'error');
         return;
       }
       const remoteStore = res.data;
@@ -317,7 +324,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       void fn().then((res) => {
         if (!res.ok) {
           setSyncStatus('error');
-          showToast(`ซิงก์ข้อมูลไม่สำเร็จ: ${res.error || 'เกิดข้อผิดพลาด'}`);
+          showToast(`ซิงก์ข้อมูลไม่สำเร็จ: ${res.error || 'เกิดข้อผิดพลาด'}`, 'error');
           void syncFromSupabase(authUser);
           return;
         }
@@ -1367,7 +1374,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     signOut,
     theme,
     toggleTheme,
-    toastMessage,
     showToast,
   };
 

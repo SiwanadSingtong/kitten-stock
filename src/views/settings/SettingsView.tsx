@@ -134,7 +134,7 @@ export const SettingsView: React.FC = () => {
           permissions: memberPerms,
         });
         if (!res.ok) {
-          showToast(res.error || 'อัปเดตสิทธิ์ไม่สำเร็จ');
+          showToast(res.error || 'อัปเดตสิทธิ์ไม่สำเร็จ', 'error');
           return;
         }
         setMemberModalOpen(false);
@@ -150,26 +150,31 @@ export const SettingsView: React.FC = () => {
     });
     if (!parsed.ok) {
       setMemberErrors(parsed.fieldErrors);
-      showToast(parsed.firstError);
       return;
     }
     await memberSaveAction.run(() => {
       const res = inviteMember(parsed.data);
       if (!res.ok) {
         setMemberErrors({ username: res.error || 'ไม่สามารถเชิญสมาชิกได้' });
-        showToast(res.error || 'ไม่สามารถเชิญสมาชิกได้');
+        showToast(res.error || 'ไม่สามารถเชิญสมาชิกได้', 'error');
         return;
       }
       setMemberModalOpen(false);
     });
   };
 
+  const [settingsErrors, setSettingsErrors] = useState<FieldErrors>({});
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!invName.trim() || !invCode.trim()) {
-      showToast('กรุณาระบุชื่อคลังและรหัสคลัง');
+    const errs: FieldErrors = {};
+    if (!invName.trim()) errs.invName = 'กรุณาระบุชื่อคลังสินค้า';
+    if (!invCode.trim()) errs.invCode = 'กรุณาระบุรหัสคลัง';
+    if (Object.keys(errs).length > 0) {
+      setSettingsErrors(errs);
       return;
     }
+    setSettingsErrors({});
     await settingsSaveAction.run(() => {
       updateActiveInventory({
         name: invName.trim(),
@@ -198,7 +203,7 @@ export const SettingsView: React.FC = () => {
     const reader = new FileReader();
     reader.onload = () => {
       const res = importBackupJson(String(reader.result || ''));
-      if (!res.ok) showToast(res.error || 'นำเข้าไฟล์ไม่สำเร็จ');
+      if (!res.ok) showToast(res.error || 'นำเข้าไฟล์ไม่สำเร็จ', 'error');
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -362,20 +367,28 @@ export const SettingsView: React.FC = () => {
               <input
                 type="text"
                 value={invName}
-                onChange={(e) => setInvName(e.target.value)}
+                onChange={(e) => {
+                  setInvName(e.target.value);
+                  if (settingsErrors.invName) setSettingsErrors((prev) => ({ ...prev, invName: '' }));
+                }}
                 disabled={!canManageSettings}
                 className="ks-input"
               />
+              <FieldError message={settingsErrors.invName} />
             </div>
             <div>
               <FormLabel required>รหัสคลัง</FormLabel>
               <input
                 type="text"
                 value={invCode}
-                onChange={(e) => setInvCode(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setInvCode(e.target.value.toUpperCase());
+                  if (settingsErrors.invCode) setSettingsErrors((prev) => ({ ...prev, invCode: '' }));
+                }}
                 disabled={!canManageSettings}
                 className="ks-input font-mono-num uppercase"
               />
+              <FieldError message={settingsErrors.invCode} />
             </div>
           </div>
 
@@ -646,7 +659,7 @@ export const SettingsView: React.FC = () => {
               removeMember(payload.id);
             } else if (payload.data?.kind === 'inventory') {
               const res = deleteInventory(payload.id);
-              if (!res.ok) showToast(res.error || 'ลบคลังไม่สำเร็จ');
+              if (!res.ok) showToast(res.error || 'ลบคลังไม่สำเร็จ', 'error');
             } else if (payload.data?.kind === 'reset_demo') {
               resetDemoData();
             }

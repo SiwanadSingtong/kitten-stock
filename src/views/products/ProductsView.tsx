@@ -117,6 +117,7 @@ export const ProductsView: React.FC = () => {
   const [quickAdjustDir, setQuickAdjustDir] = useState<'increase' | 'decrease'>('increase');
   const [quickWarehouseId, setQuickWarehouseId] = useState('');
   const [quickQty, setQuickQty] = useState('');
+  const [quickQtyError, setQuickQtyError] = useState('');
   const [quickNote, setQuickNote] = useState('');
 
   // Delete Confirmation Dialog
@@ -127,6 +128,7 @@ export const ProductsView: React.FC = () => {
 
   const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT' | 'ADJUST') => {
     setQuickQty('');
+    setQuickQtyError('');
     setQuickNote('');
     setQuickAdjustDir('increase');
     setQuickWarehouseId(
@@ -201,7 +203,6 @@ export const ProductsView: React.FC = () => {
     });
     if (!res.ok) {
       setFieldErrors(res.fieldErrors);
-      showToast(res.firstError);
       return;
     }
 
@@ -212,7 +213,7 @@ export const ProductsView: React.FC = () => {
       });
       if (!saved.ok) {
         setFieldErrors({ sku: saved.error || 'บันทึกไม่สำเร็จ' });
-        showToast(saved.error || 'บันทึกไม่สำเร็จ');
+        showToast(saved.error || 'บันทึกไม่สำเร็จ', 'error');
         return;
       }
       setModalOpen(false);
@@ -224,9 +225,10 @@ export const ProductsView: React.FC = () => {
     if (!quickAdjust) return;
     const qty = Number(quickQty);
     if (!Number.isInteger(qty) || qty <= 0) {
-      showToast('กรุณาระบุจำนวนเต็มที่มากกว่า 0');
+      setQuickQtyError('กรุณาระบุจำนวนเต็มที่มากกว่า 0');
       return;
     }
+    setQuickQtyError('');
     await quickAction.run(() => {
       const res = recordStockMovement({
         productId: quickAdjust.product.id,
@@ -238,11 +240,12 @@ export const ProductsView: React.FC = () => {
         movementDate: getTodayDateString(),
       });
       if (!res.ok) {
-        showToast(res.error || 'ไม่สามารถบันทึกรายการได้');
+        showToast(res.error || 'ไม่สามารถบันทึกรายการได้', 'error');
         return;
       }
       setQuickAdjust(null);
       setQuickQty('');
+      setQuickQtyError('');
       setQuickNote('');
     });
   };
@@ -1016,7 +1019,10 @@ export const ProductsView: React.FC = () => {
               min={1}
               autoFocus
               value={quickQty}
-              onChange={(e) => setQuickQty(e.target.value)}
+              onChange={(e) => {
+                setQuickQty(e.target.value);
+                if (quickQtyError) setQuickQtyError('');
+              }}
               placeholder={
                 quickAdjust?.type === 'IN'
                   ? `ระบุจำนวนที่รับเข้า (${quickAdjust?.product.unit})`
@@ -1026,6 +1032,7 @@ export const ProductsView: React.FC = () => {
               }
               className="ks-input font-mono-num"
             />
+            <FieldError message={quickQtyError} />
           </div>
           <div>
             <label className="block text-xs font-medium text-(--text-secondary) mb-1">

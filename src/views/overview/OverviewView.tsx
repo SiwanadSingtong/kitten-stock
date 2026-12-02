@@ -17,6 +17,7 @@ import Link from 'next/link';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
 import { Modal } from '@/components/ui/Modal';
 import { useInventory } from '@/context/InventoryContext';
@@ -49,6 +50,7 @@ export const OverviewView: React.FC = () => {
 
   const [quickInProduct, setQuickInProduct] = useState<ProductItem | null>(null);
   const [quickQty, setQuickQty] = useState('10');
+  const [quickQtyError, setQuickQtyError] = useState('');
   const [quickRef, setQuickRef] = useState('');
   const quickInAction = useActionLoading();
 
@@ -121,9 +123,10 @@ export const OverviewView: React.FC = () => {
     if (!quickInProduct) return;
     const qty = Number(quickQty);
     if (!Number.isInteger(qty) || qty <= 0) {
-      showToast('กรุณาระบุจำนวนรับเข้าที่มากกว่า 0');
+      setQuickQtyError('กรุณาระบุจำนวนรับเข้าที่มากกว่า 0');
       return;
     }
+    setQuickQtyError('');
     await quickInAction.run(() => {
       const res = recordStockMovement({
         productId: quickInProduct.id,
@@ -134,11 +137,14 @@ export const OverviewView: React.FC = () => {
         note: 'รับเติมสต็อกด่วนจากหน้าภาพรวม',
         movementDate: getTodayDateString(),
       });
-      if (res.ok) {
-        setQuickInProduct(null);
-        setQuickQty('10');
-        setQuickRef('');
+      if (!res.ok) {
+        showToast(res.error || 'ไม่สามารถบันทึกรายการได้', 'error');
+        return;
       }
+      setQuickInProduct(null);
+      setQuickQty('10');
+      setQuickQtyError('');
+      setQuickRef('');
     });
   };
 
@@ -468,9 +474,13 @@ export const OverviewView: React.FC = () => {
                 type="number"
                 min={1}
                 value={quickQty}
-                onChange={(e) => setQuickQty(e.target.value)}
+                onChange={(e) => {
+                  setQuickQty(e.target.value);
+                  if (quickQtyError) setQuickQtyError('');
+                }}
                 className="ks-input font-mono-num"
               />
+              <FieldError message={quickQtyError} />
             </div>
             <div>
               <label className="block text-xs font-medium text-(--text-secondary) mb-1">
