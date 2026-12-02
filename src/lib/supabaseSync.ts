@@ -263,11 +263,50 @@ export async function fetchUserInventoryStore(
 
     if (firstErr) return { ok: false, error: firstErr.message };
 
+    const mappedMembers = (membersRes.data || []).map((r) => mapMemberRow(r as DbRow));
+    for (const inv of inventories) {
+      if (inv.ownerId === userId) {
+        const hasOwnerRow = mappedMembers.some(
+          (m) => m.inventoryId === inv.id && (m.userId === userId || normalizeUsername(m.username) === normalizeUsername(username))
+        );
+        if (!hasOwnerRow) {
+          const now = new Date().toISOString();
+          const ownerMember: InventoryMember = {
+            id: createId('mem'),
+            inventoryId: inv.id,
+            userId,
+            username: normalizeUsername(username),
+            displayName: username,
+            role: 'owner',
+            permissions: getDefaultPermissionsForRole('owner'),
+            status: 'active',
+            invitedBy: username,
+            joinedAt: now,
+          };
+          const { error: healErr } = await supabase.from('inventory_members').insert({
+            id: ownerMember.id,
+            inventory_id: ownerMember.inventoryId,
+            user_id: ownerMember.userId,
+            username: ownerMember.username,
+            display_name: ownerMember.displayName,
+            role: ownerMember.role,
+            permissions: ownerMember.permissions,
+            status: ownerMember.status,
+            invited_by: ownerMember.invitedBy,
+            joined_at: ownerMember.joinedAt,
+          });
+          if (!healErr) {
+            mappedMembers.push(ownerMember);
+          }
+        }
+      }
+    }
+
     return {
       ok: true,
       data: {
         inventories,
-        members: (membersRes.data || []).map((r) => mapMemberRow(r as DbRow)),
+        members: mappedMembers,
         categories: (catsRes.data || []).map((r) => mapCategoryRow(r as DbRow)),
         warehouses: (whsRes.data || []).map((r) => mapWarehouseRow(r as DbRow)),
         suppliers: (supsRes.data || []).map((r) => mapSupplierRow(r as DbRow)),

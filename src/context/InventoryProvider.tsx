@@ -318,8 +318,11 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const runRemoteMutation = useCallback(
-    (fn: () => Promise<{ ok: boolean; error?: string }>) => {
-      if (!authUser || !supabase) return;
+    (fn: () => Promise<{ ok: boolean; error?: string }>, successMessage?: string) => {
+      if (!authUser || !supabase) {
+        if (successMessage) showToast(successMessage, 'success');
+        return;
+      }
       setSyncStatus('syncing');
       void fn().then((res) => {
         if (!res.ok) {
@@ -329,6 +332,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return;
         }
         setSyncStatus('synced');
+        if (successMessage) showToast(successMessage, 'success');
       });
     },
     [authUser, showToast, syncFromSupabase]
@@ -539,11 +543,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const res = await createInventoryInDb(newInv, ownerMember);
         if (!res.ok) return res;
         return upsertWarehouseInDb(defaultZone);
-      });
-      showToast(`สร้างคลังใหม่ "${newInv.name}" เรียบร้อย`);
+      }, `สร้างคลังใหม่ "${newInv.name}" เรียบร้อย`);
       return { ok: true, inventory: newInv };
     },
-    [commitStore, currentUserId, currentUsername, runRemoteMutation, showToast]
+    [commitStore, currentUserId, currentUsername, runRemoteMutation]
   );
 
   const updateActiveInventory: InventoryContextValue['updateActiveInventory'] = useCallback(
@@ -556,10 +559,12 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           inv.id === effectiveInventoryId ? { ...inv, ...patch, updatedAt: now } : inv
         ),
       }));
-      runRemoteMutation(() => updateInventoryInDb(effectiveInventoryId, patch));
-      showToast('บันทึกการตั้งค่าคลังสินค้าแล้ว');
+      runRemoteMutation(
+        () => updateInventoryInDb(effectiveInventoryId, patch),
+        'บันทึกการตั้งค่าคลังสินค้าแล้ว'
+      );
     },
-    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation]
   );
 
   const deleteInventory: InventoryContextValue['deleteInventory'] = useCallback(
@@ -586,11 +591,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setActiveInventoryId(remaining[0].id);
         localStorage.setItem(ACTIVE_INV_KEY, remaining[0].id);
       }
-      runRemoteMutation(() => deleteInventoryInDb(inventoryId));
-      showToast(`ลบคลัง "${target.name}" แล้ว`);
+      runRemoteMutation(() => deleteInventoryInDb(inventoryId), `ลบคลัง "${target.name}" แล้ว`);
       return { ok: true };
     },
-    [commitStore, effectiveInventoryId, runRemoteMutation, showToast, store.inventories]
+    [commitStore, effectiveInventoryId, runRemoteMutation, store.inventories]
   );
 
   // Invite Member & Granular Permission Control
@@ -619,11 +623,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         members: [...prev.members, newMember],
       }));
-      runRemoteMutation(() => upsertMemberInDb(newMember));
-      showToast(`เชิญ @${cleanedUsername} เข้าสู่คลังเรียบร้อยแล้ว`);
+      runRemoteMutation(
+        () => upsertMemberInDb(newMember),
+        `เชิญ @${cleanedUsername} เข้าสู่คลังเรียบร้อยแล้ว`
+      );
       return { ok: true };
     },
-    [activeMembers, commitStore, currentUsername, effectiveInventoryId, runRemoteMutation, showToast]
+    [activeMembers, commitStore, currentUsername, effectiveInventoryId, runRemoteMutation]
   );
 
   const updateMemberPermissions: InventoryContextValue['updateMemberPermissions'] = useCallback(
@@ -642,11 +648,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         members: prev.members.map((m) => (m.id === memberId ? updatedMember : m)),
       }));
-      runRemoteMutation(() => upsertMemberInDb(updatedMember));
-      showToast(`อัปเดตบทบาทและสิทธิ์ของ @${target.username} แล้ว`);
+      runRemoteMutation(
+        () => upsertMemberInDb(updatedMember),
+        `อัปเดตบทบาทและสิทธิ์ของ @${target.username} แล้ว`
+      );
       return { ok: true };
     },
-    [activeMembers, commitStore, runRemoteMutation, showToast]
+    [activeMembers, commitStore, runRemoteMutation]
   );
 
   const removeMember: InventoryContextValue['removeMember'] = useCallback(
@@ -660,11 +668,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         members: prev.members.filter((m) => m.id !== memberId),
       }));
-      runRemoteMutation(() => deleteMemberInDb(memberId));
-      showToast(`ถอดถอน @${target.username} ออกจากคลังแล้ว`);
+      runRemoteMutation(
+        () => deleteMemberInDb(memberId),
+        `ถอดถอน @${target.username} ออกจากคลังแล้ว`
+      );
       return { ok: true };
     },
-    [activeMembers, commitStore, runRemoteMutation, showToast]
+    [activeMembers, commitStore, runRemoteMutation]
   );
 
   // Products CRUD
@@ -709,8 +719,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ...prev,
           products: prev.products.map((p) => (p.id === input.id ? updatedProduct : p)),
         }));
-        runRemoteMutation(() => upsertProductInDb(updatedProduct));
-        showToast(`อัปเดตสินค้า "${input.name}" แล้ว`);
+        runRemoteMutation(() => upsertProductInDb(updatedProduct), `อัปเดตสินค้า "${input.name}" แล้ว`);
         return { ok: true };
       }
 
@@ -769,11 +778,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return recordStockMovementInDb(openingMovement);
         }
         return upsertProductInDb(newProduct);
-      });
-      showToast(`เพิ่มสินค้า "${input.name}" เรียบร้อย`);
+      }, `เพิ่มสินค้า "${input.name}" เรียบร้อย`);
       return { ok: true };
     },
-    [commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation, showToast]
+    [commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation]
   );
 
   const deleteProduct = useCallback(
@@ -783,10 +791,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         products: prev.products.filter((p) => p.id !== productId),
         warehouseStocks: (prev.warehouseStocks || []).filter((ws) => ws.productId !== productId),
       }));
-      runRemoteMutation(() => deleteProductInDb(productId));
-      showToast('ลบรายการสินค้าแล้ว');
+      runRemoteMutation(() => deleteProductInDb(productId), 'ลบรายการสินค้าแล้ว');
     },
-    [commitStore, runRemoteMutation, showToast]
+    [commitStore, runRemoteMutation]
   );
 
   // Stock Movement Recording (True Multi-Warehouse Stock Ledger)
@@ -882,8 +889,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             movements: [newMov, ...prev.movements],
           };
         });
-        runRemoteMutation(() => recordStockMovementInDb(newMov));
-        showToast(`โอนย้าย "${product.name}" จำนวน ${transferQty} ${product.unit} แล้ว`);
+        runRemoteMutation(
+          () => recordStockMovementInDb(newMov),
+          `โอนย้าย "${product.name}" จำนวน ${transferQty} ${product.unit} แล้ว`
+        );
         return { ok: true };
       }
 
@@ -987,9 +996,10 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ],
         };
       });
-      runRemoteMutation(() => recordStockMovementInDb(newMov));
-
-      showToast(`บันทึก ${input.type} สำหรับ "${product.name}" แล้ว`);
+      runRemoteMutation(
+        () => recordStockMovementInDb(newMov),
+        `บันทึก ${input.type} สำหรับ "${product.name}" แล้ว`
+      );
       return { ok: true };
     },
     [
@@ -1000,7 +1010,6 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       getProductWarehouseStock,
       products,
       runRemoteMutation,
-      showToast,
     ]
   );
 
@@ -1099,12 +1108,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           stockCounts: [countRecord, ...prev.stockCounts],
         };
       });
-      runRemoteMutation(() => commitStockCountInDb(countRecord, adjustMovements));
-
-      showToast(`บันทึกการตรวจนับสต็อกเรียบร้อย (ปรับยอด ${changedLines.length} รายการ)`);
+      runRemoteMutation(
+        () => commitStockCountInDb(countRecord, adjustMovements),
+        `บันทึกการตรวจนับสต็อกเรียบร้อย (ปรับยอด ${changedLines.length} รายการ)`
+      );
       return { ok: true, adjustedCount: changedLines.length };
     },
-    [commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation, showToast]
+    [commitStore, currentUsername, effectiveInventoryId, products, runRemoteMutation]
   );
 
   // Categories, Warehouses, Suppliers CRUD
@@ -1120,11 +1130,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ? prev.categories.map((c) => (c.id === input.id ? nextCat : c))
           : [nextCat, ...prev.categories],
       }));
-      runRemoteMutation(() => upsertCategoryInDb(nextCat));
-      showToast(input.id ? 'อัปเดตหมวดหมู่แล้ว' : 'เพิ่มหมวดหมู่สินค้าแล้ว');
+      runRemoteMutation(
+        () => upsertCategoryInDb(nextCat),
+        input.id ? 'อัปเดตหมวดหมู่แล้ว' : 'เพิ่มหมวดหมู่สินค้าแล้ว'
+      );
       return id;
     },
-    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation]
   );
 
   const deleteCategory = useCallback(
@@ -1136,10 +1148,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           p.categoryId === categoryId ? { ...p, categoryId: undefined } : p
         ),
       }));
-      runRemoteMutation(() => deleteCategoryInDb(categoryId));
-      showToast('ลบหมวดหมู่สินค้าแล้ว');
+      runRemoteMutation(() => deleteCategoryInDb(categoryId), 'ลบหมวดหมู่สินค้าแล้ว');
     },
-    [commitStore, runRemoteMutation, showToast]
+    [commitStore, runRemoteMutation]
   );
 
   const saveWarehouse: InventoryContextValue['saveWarehouse'] = useCallback(
@@ -1154,11 +1165,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ? prev.warehouses.map((w) => (w.id === input.id ? nextWh : w))
           : [nextWh, ...prev.warehouses],
       }));
-      runRemoteMutation(() => upsertWarehouseInDb(nextWh));
-      showToast(input.id ? 'อัปเดตจุดจัดเก็บแล้ว' : 'เพิ่มจุดจัดเก็บใหม่แล้ว');
+      runRemoteMutation(
+        () => upsertWarehouseInDb(nextWh),
+        input.id ? 'อัปเดตจุดจัดเก็บแล้ว' : 'เพิ่มจุดจัดเก็บใหม่แล้ว'
+      );
       return id;
     },
-    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation]
   );
 
   const deleteWarehouse = useCallback(
@@ -1186,10 +1199,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           }),
         };
       });
-      runRemoteMutation(() => deleteWarehouseInDb(warehouseId));
-      showToast('ลบจุดจัดเก็บแล้ว');
+      runRemoteMutation(() => deleteWarehouseInDb(warehouseId), 'ลบจุดจัดเก็บแล้ว');
     },
-    [commitStore, runRemoteMutation, showToast]
+    [commitStore, runRemoteMutation]
   );
 
   const saveSupplier: InventoryContextValue['saveSupplier'] = useCallback(
@@ -1204,11 +1216,13 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ? prev.suppliers.map((s) => (s.id === input.id ? nextSup : s))
           : [nextSup, ...prev.suppliers],
       }));
-      runRemoteMutation(() => upsertSupplierInDb(nextSup));
-      showToast(input.id ? 'อัปเดตข้อมูลซัพพลายเออร์แล้ว' : 'เพิ่มซัพพลายเออร์ใหม่แล้ว');
+      runRemoteMutation(
+        () => upsertSupplierInDb(nextSup),
+        input.id ? 'อัปเดตข้อมูลซัพพลายเออร์แล้ว' : 'เพิ่มซัพพลายเออร์ใหม่แล้ว'
+      );
       return id;
     },
-    [commitStore, effectiveInventoryId, runRemoteMutation, showToast]
+    [commitStore, effectiveInventoryId, runRemoteMutation]
   );
 
   const deleteSupplier = useCallback(
@@ -1220,10 +1234,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           p.supplierId === supplierId ? { ...p, supplierId: undefined } : p
         ),
       }));
-      runRemoteMutation(() => deleteSupplierInDb(supplierId));
-      showToast('ลบซัพพลายเออร์แล้ว');
+      runRemoteMutation(() => deleteSupplierInDb(supplierId), 'ลบซัพพลายเออร์แล้ว');
     },
-    [commitStore, runRemoteMutation, showToast]
+    [commitStore, runRemoteMutation]
   );
 
   // Backup / Restore

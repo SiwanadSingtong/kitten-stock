@@ -56,7 +56,7 @@ create table if not exists public.inventory_members (
   unique (inventory_id, username)
 );
 
--- Helper Function ตรวจสอบว่าผู้ใช้เป็นสมาชิกคลังนั้นหรือไม่
+-- Helper Function ตรวจสอบว่าผู้ใช้เป็นสมาชิกคลังนั้น (หรือเป็นเจ้าของคลัง) หรือไม่
 create or replace function public.is_inventory_member(p_inventory_id uuid)
 returns boolean
 language sql
@@ -65,13 +65,18 @@ stable
 set search_path = public
 as $$
   select exists (
+    select 1 from public.inventories
+    where id = p_inventory_id
+      and owner_id = auth.uid()
+  )
+  or exists (
     select 1 from public.inventory_members
     where inventory_id = p_inventory_id
       and user_id = auth.uid()
   );
 $$;
 
--- Helper Function ตรวจสอบสิทธิ์รายข้อในคลังนั้น
+-- Helper Function ตรวจสอบสิทธิ์รายข้อในคลังนั้น (เจ้าของคลังมีสิทธิ์ทุกข้อเสมอ)
 create or replace function public.has_inventory_permission(p_inventory_id uuid, p_perm text)
 returns boolean
 language sql
@@ -80,6 +85,11 @@ stable
 set search_path = public
 as $$
   select exists (
+    select 1 from public.inventories
+    where id = p_inventory_id
+      and owner_id = auth.uid()
+  )
+  or exists (
     select 1 from public.inventory_members
     where inventory_id = p_inventory_id
       and user_id = auth.uid()
