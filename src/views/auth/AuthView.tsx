@@ -113,7 +113,7 @@ export const AuthView: React.FC = () => {
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>
-              <FormLabel required>Username หรืออีเมล</FormLabel>
+              <FormLabel>Username หรืออีเมล</FormLabel>
               <input
                 type="text"
                 value={username}
@@ -125,7 +125,7 @@ export const AuthView: React.FC = () => {
             </div>
 
             <div>
-              <FormLabel required>รหัสผ่าน</FormLabel>
+              <FormLabel>รหัสผ่าน</FormLabel>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -152,7 +152,7 @@ export const AuthView: React.FC = () => {
 
             {mode === 'signup' && (
               <div>
-                <FormLabel required>ยืนยันรหัสผ่าน</FormLabel>
+                <FormLabel>ยืนยันรหัสผ่าน</FormLabel>
                 <div className="relative">
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
