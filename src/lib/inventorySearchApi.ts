@@ -57,7 +57,7 @@ function runLocalInventorySearch<T>(
   const status = body.filters?.status || 'all';
   const type = body.filters?.type || 'all';
   const page = Math.max(1, body.pagination?.page || 1);
-  const limit = Math.min(200, Math.max(1, body.pagination?.limit || 100));
+  const limit = Math.min(10000, Math.max(1, body.pagination?.limit || 100));
 
   let matched: unknown[] = [];
 
@@ -169,7 +169,19 @@ export async function searchInventoryBackend<T>(
     if (error || !data || data.ok === false) {
       return runLocalInventorySearch<T>(body, localFallbackStore);
     }
-    return data as InventorySearchResponseBody<T>;
+    const rpcResult = data as InventorySearchResponseBody<T>;
+    const requestedLimit = body.pagination?.limit || 100;
+    // The DB RPC caps responses at 100 rows; when the caller requests more rows
+    // and the RPC truncates below total, serve the full synced local dataset so
+    // large imported catalogs (1,000+ products) are never silently truncated.
+    if (
+      requestedLimit > 100 &&
+      rpcResult.meta.total > rpcResult.data.length &&
+      localFallbackStore.products.length > rpcResult.data.length
+    ) {
+      return runLocalInventorySearch<T>(body, localFallbackStore);
+    }
+    return rpcResult;
   } catch {
     return runLocalInventorySearch<T>(body, localFallbackStore);
   }

@@ -41,6 +41,8 @@ import {
 } from '@/lib/inviteApi';
 import { getInviteCodeStatus } from '@/lib/inviteCode';
 import {
+  bulkUpsertProductsInDb,
+  bulkUpsertSuppliersInDb,
   commitStockCountInDb,
   createInventoryInDb,
   deleteCategoryInDb,
@@ -69,6 +71,7 @@ import type {
   ProductItem,
   ProductWarehouseStock,
   StockMovement,
+  SupplierItem,
   SyncStatus,
 } from '@/types/inventory';
 
@@ -1107,6 +1110,151 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [commitStore, runRemoteMutation]
   );
 
+  const bulkImportProducts: InventoryContextValue['bulkImportProducts'] = useCallback(
+    async (input) => {
+      if (!effectiveInventoryId) {
+        return {
+          ok: false,
+          createdCount: 0,
+          updatedCount: 0,
+          createdSuppliersCount: 0,
+          error: 'ไม่พบคลังสินค้าที่ใช้งาน',
+        };
+      }
+
+      const now = new Date().toISOString();
+      const tempKeyToSupplierId = new Map<string, string>();
+      const createdSuppliers: SupplierItem[] = input.newSuppliers.map((sup) => {
+        const id = createId('sup');
+        tempKeyToSupplierId.set(sup.tempKey, id);
+        return {
+          id,
+          inventoryId: effectiveInventoryId,
+          name: sup.name,
+          updatedAt: now,
+        };
+      });
+
+      const createdProducts: ProductItem[] = input.toCreate.map((entry) => {
+        const resolvedSupplierId = entry.supplierTempKey
+          ? tempKeyToSupplierId.get(entry.supplierTempKey)
+          : entry.payload.supplierId;
+        return {
+          ...entry.payload,
+          id: createId('prd'),
+          inventoryId: effectiveInventoryId,
+          sku: entry.payload.sku.trim().toUpperCase(),
+          supplierId: resolvedSupplierId,
+          updatedAt: now,
+        };
+      });
+
+      const existingMap = new Map(products.map((p) => [p.id, p]));
+      const updatedProducts: ProductItem[] = [];
+      for (const entry of input.toUpdate) {
+        const existing = existingMap.get(entry.productId);
+        if (!existing) continue;
+        const resolvedSupplierId = entry.supplierTempKey
+          ? tempKeyToSupplierId.get(entry.supplierTempKey)
+          : entry.patch.supplierId !== undefined
+          ? entry.patch.supplierId
+          : existing.supplierId;
+        updatedProducts.push({
+          ...existing,
+          ...entry.patch,
+          // Stock Integrity Lock: preserve stock, pricing, minStock, status, category, warehouse
+          stockQty: existing.stockQty,
+          costPrice: existing.costPrice,
+          sellingPrice: existing.sellingPrice,
+          minStock: existing.minStock,
+          categoryId: existing.categoryId,
+          warehouseId: existing.warehouseId,
+          barcode: existing.barcode,
+          imageUrl: existing.imageUrl,
+          status: existing.status,
+          supplierId: resolvedSupplierId,
+          updatedAt: now,
+        });
+      }
+
+      if (authUser && supabase) {
+        setSyncStatus('syncing');
+
+        if (createdSuppliers.length > 0) {
+          const supRes = await bulkUpsertSuppliersInDb(createdSuppliers, (done, total) => {
+            input.onProgress?.({ phase: 'suppliers', done, total });
+          });
+          if (!supRes.ok) {
+            setSyncStatus('error');
+            const errMsg = supRes.error || 'เกิดข้อผิดพลาด';
+            showToast(`นำเข้าซัพพลายเออร์ไม่สำเร็จ: ${errMsg}`, 'error');
+            return {
+              ok: false,
+              createdCount: 0,
+              updatedCount: 0,
+              createdSuppliersCount: 0,
+              error: errMsg,
+            };
+          }
+        }
+
+        const allProductUpserts = [...createdProducts, ...updatedProducts];
+        if (allProductUpserts.length > 0) {
+          const prodRes = await bulkUpsertProductsInDb(allProductUpserts, (done, total) => {
+            input.onProgress?.({ phase: 'products', done, total });
+          });
+          if (!prodRes.ok) {
+            setSyncStatus('error');
+            const errMsg = prodRes.error || 'เกิดข้อผิดพลาด';
+            showToast(`นำเข้าสินค้าไม่สำเร็จ: ${errMsg}`, 'error');
+            void syncFromSupabase(authUser);
+            return {
+              ok: false,
+              createdCount: 0,
+              updatedCount: 0,
+              createdSuppliersCount: 0,
+              error: errMsg,
+            };
+          }
+        }
+
+        setSyncStatus('synced');
+      }
+
+      const updatedById = new Map(updatedProducts.map((p) => [p.id, p]));
+      commitStore((prev) => ({
+        ...prev,
+        suppliers:
+          createdSuppliers.length > 0
+            ? [...createdSuppliers, ...prev.suppliers]
+            : prev.suppliers,
+        products: [
+          ...createdProducts,
+          ...prev.products.map((p) => updatedById.get(p.id) || p),
+        ],
+      }));
+
+      const parts: string[] = [];
+      if (createdProducts.length > 0) parts.push(`เพิ่มใหม่ ${createdProducts.length} รายการ`);
+      if (updatedProducts.length > 0) parts.push(`อัพเดท ${updatedProducts.length} รายการ`);
+      if (createdSuppliers.length > 0) parts.push(`ซัพพลายเออร์ใหม่ ${createdSuppliers.length} ราย`);
+      showToast(
+        parts.length > 0
+          ? `นำเข้าสินค้าสำเร็จ: ${parts.join(', ')}`
+          : 'ไม่มีรายการสินค้าที่ต้องนำเข้า',
+        'success'
+      );
+
+      return {
+        ok: true,
+        createdCount: createdProducts.length,
+        updatedCount: updatedProducts.length,
+        createdSuppliersCount: createdSuppliers.length,
+      };
+    },
+    [authUser, commitStore, effectiveInventoryId, products, showToast, syncFromSupabase]
+  );
+
   // Stock Movement Recording (True Multi-Warehouse Stock Ledger)
   const recordStockMovement: InventoryContextValue['recordStockMovement'] = useCallback(
     (input) => {
@@ -1692,6 +1840,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     previewInviteCode,
     redeemInviteCode,
     saveProduct,
+    bulkImportProducts,
     deleteProduct,
     recordStockMovement,
     commitStockCount,

@@ -4,15 +4,19 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  FileSpreadsheet,
   Loader2,
   Lock,
   Pencil,
   Plus,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
@@ -26,7 +30,6 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { ViewModeToggle } from '@/components/ui/ViewModeToggle';
 import { useInventory } from '@/context/InventoryContext';
 import {
-  downloadCsv,
   formatCurrency,
   formatNumber,
   generateSku,
@@ -37,11 +40,15 @@ import {
   STOCK_HEALTH_META,
 } from '@/lib/format';
 import { canPerformAction } from '@/lib/permissions';
+import { exportProductsToExcel } from '@/lib/productExcel';
 import { useActionLoading } from '@/lib/useActionLoading';
 import { useHotkeyN } from '@/lib/useHotkeyN';
 import { useInventorySearch } from '@/lib/useInventorySearch';
 import { type FieldErrors, productFormSchema, validateWithSchema } from '@/schemas';
 import type { ProductItem, ProductStatus, ViewMode } from '@/types/inventory';
+import { ProductExcelImportModal } from '@/views/products/ProductExcelImportModal';
+
+const PAGE_SIZE = 50;
 
 const STATUS_FILTERS = [
   { id: 'all', label: 'ทั้งหมด' },
@@ -73,13 +80,28 @@ export const ProductsView: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterCat, setFilterCat] = useState<string>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const { items, isLoading } = useInventorySearch<ProductItem>({
     scope: 'products',
     query,
     category: filterCat,
     status: filterStatus,
+    limit: 10_000,
   });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, filterStatus, filterCat, items.length]);
+
+  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const pagedItems = useMemo(
+    () => items.slice(pageStart, pageStart + PAGE_SIZE),
+    [items, pageStart]
+  );
 
   const canManage = canPerformAction(currentMembership, 'manage_products');
   const canViewCost = canPerformAction(currentMembership, 'view_cost_price');
@@ -100,10 +122,7 @@ export const ProductsView: React.FC = () => {
   const [warehouseId, setWarehouseId] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const [unit, setUnit] = useState('ชิ้น');
-  const [costPrice, setCostPrice] = useState('');
-  const [sellingPrice, setSellingPrice] = useState('');
   const [stockQty, setStockQty] = useState('0');
-  const [minStock, setMinStock] = useState('5');
   const [binLocation, setBinLocation] = useState('');
   const [status, setStatus] = useState<ProductStatus>('active');
   const [notes, setNotes] = useState('');
@@ -125,6 +144,7 @@ export const ProductsView: React.FC = () => {
   const saveAction = useActionLoading();
   const quickAction = useActionLoading();
   const deleteAction = useActionLoading();
+  const exportAction = useActionLoading();
 
   const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT' | 'ADJUST') => {
     setQuickQty('');
@@ -150,18 +170,15 @@ export const ProductsView: React.FC = () => {
     setWarehouseId(warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || '');
     setSupplierId(suppliers[0]?.id || '');
     setUnit('ชิ้น');
-    setCostPrice('');
-    setSellingPrice('');
     setStockQty('0');
-    setMinStock(String(activeInventory?.defaultMinStock ?? 5));
     setBinLocation('');
     setStatus('active');
     setNotes('');
     setFieldErrors({});
     setModalOpen(true);
-  }, [canManage, categories, warehouses, suppliers, activeInventory?.defaultMinStock]);
+  }, [canManage, categories, warehouses, suppliers]);
 
-  useHotkeyN(!modalOpen && !quickAdjust && canManage, openCreateModal);
+  useHotkeyN(!modalOpen && !quickAdjust && !importModalOpen && canManage, openCreateModal);
 
   const openEditModal = (item: ProductItem) => {
     setEditing(item);
@@ -172,10 +189,7 @@ export const ProductsView: React.FC = () => {
     setWarehouseId(item.warehouseId || '');
     setSupplierId(item.supplierId || '');
     setUnit(item.unit);
-    setCostPrice(String(item.costPrice));
-    setSellingPrice(String(item.sellingPrice));
     setStockQty(String(item.stockQty));
-    setMinStock(String(item.minStock));
     setBinLocation(item.binLocation || '');
     setStatus(item.status);
     setNotes(item.notes || '');
@@ -193,10 +207,10 @@ export const ProductsView: React.FC = () => {
       warehouseId: warehouseId || undefined,
       supplierId: supplierId || undefined,
       unit,
-      costPrice: costPrice.trim() === '' ? 0 : Number(costPrice),
-      sellingPrice: sellingPrice.trim() === '' ? 0 : Number(sellingPrice),
+      costPrice: editing ? editing.costPrice : 0,
+      sellingPrice: editing ? editing.sellingPrice : 0,
       stockQty: stockQty.trim() === '' ? 0 : Number(stockQty),
-      minStock: minStock.trim() === '' ? 0 : Number(minStock),
+      minStock: editing ? editing.minStock : 0,
       binLocation: binLocation || undefined,
       status,
       notes: notes || undefined,
@@ -250,33 +264,18 @@ export const ProductsView: React.FC = () => {
     });
   };
 
-  const handleExportCsv = () => {
-    const headers = [
-      'SKU',
-      'ชื่อสินค้า',
-      'หมวดหมู่',
-      'จุดจัดเก็บ',
-      'คงเหลือ',
-      'ขั้นต่ำ',
-      'หน่วย',
-      ...(canViewCost ? ['ราคาทุน'] : []),
-      'ราคาขาย',
-      'สถานะ',
-    ];
-    const rows = items.map((p) => [
-      p.sku,
-      p.name,
-      catMap.get(p.categoryId || '')?.name || '-',
-      whMap.get(p.warehouseId || '')?.name || '-',
-      p.stockQty,
-      p.minStock,
-      p.unit,
-      ...(canViewCost ? [p.costPrice] : []),
-      p.sellingPrice,
-      STOCK_HEALTH_META[getProductStockHealth(p)].label,
-    ]);
-    downloadCsv(`kitten-stock-products-${getTodayDateString()}.csv`, headers, rows);
-    showToast('ส่งออกไฟล์ CSV รายการสินค้าแล้ว');
+  const handleExportExcel = async () => {
+    await exportAction.run(async () => {
+      try {
+        await exportProductsToExcel(items, suppliers);
+        showToast('ส่งออกไฟล์ Excel รายการสินค้าแล้ว');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? `ส่งออกไฟล์ Excel ไม่สำเร็จ: ${err.message}` : 'ส่งออกไฟล์ Excel ไม่สำเร็จ',
+          'error'
+        );
+      }
+    });
   };
 
   return (
@@ -291,14 +290,29 @@ export const ProductsView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <RoleGuard action="manage_products">
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="ks-btn-secondary px-3 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <Upload size={14} />
+              นำเข้า Excel
+            </button>
+          </RoleGuard>
           <RoleGuard action="export_data">
             <button
               type="button"
-              onClick={handleExportCsv}
-              className="ks-btn-secondary px-3 py-2 text-xs inline-flex items-center gap-1.5"
+              disabled={exportAction.loading}
+              onClick={handleExportExcel}
+              className="ks-btn-secondary px-3 py-2 text-xs inline-flex items-center gap-1.5 disabled:opacity-60"
             >
-              <Download size={14} />
-              ส่งออก CSV
+              {exportAction.loading ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Download size={14} />
+              )}
+              ส่งออก Excel
             </button>
           </RoleGuard>
           <ViewModeToggle mode={viewMode} onChange={setViewMode} />
@@ -394,14 +408,24 @@ export const ProductsView: React.FC = () => {
             description="เริ่มต้นเพิ่มสินค้าชิ้นแรกเข้าคลัง เพื่อจัดการ SKU และติดตามยอดคงเหลือ"
             action={
               canManage ? (
-                <button
-                  type="button"
-                  onClick={openCreateModal}
-                  className="ks-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
-                >
-                  <Plus size={14} />
-                  เพิ่มสินค้าแรก
-                </button>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="ks-btn-primary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={14} />
+                    เพิ่มสินค้าแรก
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(true)}
+                    className="ks-btn-secondary px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+                  >
+                    <FileSpreadsheet size={14} />
+                    นำเข้าจาก Excel
+                  </button>
+                </div>
               ) : undefined
             }
           />
@@ -420,7 +444,7 @@ export const ProductsView: React.FC = () => {
                 { label: 'จัดการ', align: 'right' },
               ]}
             >
-              {items.map((item) => {
+              {pagedItems.map((item) => {
                 const cat = catMap.get(item.categoryId || '');
                 const wh = whMap.get(item.warehouseId || '');
                 const health = STOCK_HEALTH_META[getProductStockHealth(item)];
@@ -454,9 +478,11 @@ export const ProductsView: React.FC = () => {
                         {formatNumber(item.stockQty)}{' '}
                         <span className="text-xs font-normal text-(--text-muted)">{item.unit}</span>
                       </div>
-                      <div className="text-[11px] text-(--text-muted)">
-                        ขั้นต่ำ {formatNumber(item.minStock)}
-                      </div>
+                      {item.minStock > 0 && (
+                        <div className="text-[11px] text-(--text-muted)">
+                          ขั้นต่ำ {formatNumber(item.minStock)}
+                        </div>
+                      )}
                       {(() => {
                         const breakdown = getProductStockBreakdown(item.id).filter(
                           (b) => b.stockQty !== 0
@@ -549,7 +575,7 @@ export const ProductsView: React.FC = () => {
               viewMode === 'table' ? 'grid md:hidden' : 'grid'
             } grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5`}
           >
-            {items.map((item) => {
+            {pagedItems.map((item) => {
               const cat = catMap.get(item.categoryId || '');
               const health = STOCK_HEALTH_META[getProductStockHealth(item)];
               return (
@@ -638,6 +664,38 @@ export const ProductsView: React.FC = () => {
               );
             })}
           </div>
+
+          {/* Client-side Pagination */}
+          {items.length > PAGE_SIZE && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-xs text-(--text-secondary)">
+              <span className="font-mono-num">
+                แสดง {formatNumber(pageStart + 1)}–{formatNumber(Math.min(pageStart + PAGE_SIZE, items.length))} จาก {formatNumber(items.length)} รายการ
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="ks-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1 disabled:opacity-40"
+                >
+                  <ChevronLeft size={14} />
+                  ก่อนหน้า
+                </button>
+                <span className="font-mono-num px-2">
+                  หน้า {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="ks-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1 disabled:opacity-40"
+                >
+                  ถัดไป
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -770,42 +828,12 @@ export const ProductsView: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 3: Pricing & Stock */}
+          {/* Section 3: Stock & Unit */}
           <div className="space-y-3 pt-4 border-t border-(--border-hairline)">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
-              ราคาและสต็อก
+              สต็อกและหน่วยนับ
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  ราคาทุน (฿)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={costPrice}
-                  onChange={(e) => setCostPrice(e.target.value)}
-                  placeholder="0.00"
-                  className="ks-input font-mono-num"
-                />
-                <FieldError message={fieldErrors.costPrice} />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  ราคาขาย (฿)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  value={sellingPrice}
-                  onChange={(e) => setSellingPrice(e.target.value)}
-                  placeholder="0.00"
-                  className="ks-input font-mono-num"
-                />
-                <FieldError message={fieldErrors.sellingPrice} />
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="flex items-center justify-between gap-1 text-xs font-medium text-(--text-secondary) mb-1">
                   <span className="inline-flex items-center gap-1">
@@ -847,22 +875,6 @@ export const ProductsView: React.FC = () => {
                   />
                 )}
               </div>
-              <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  จุดสั่งซื้อขั้นต่ำ
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={minStock}
-                  onChange={(e) => setMinStock(e.target.value)}
-                  placeholder="5"
-                  className="ks-input font-mono-num"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <FormLabel required>หน่วยนับ</FormLabel>
                 <input
@@ -1078,6 +1090,11 @@ export const ProductsView: React.FC = () => {
           });
           setDeleteTarget(null);
         }}
+      />
+
+      <ProductExcelImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
       />
     </div>
   );

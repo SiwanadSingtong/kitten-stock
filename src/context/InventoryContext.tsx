@@ -40,6 +40,36 @@ export interface InviteActionResult {
 
 export type ToastVariant = 'success' | 'error' | 'warning' | 'info';
 
+export interface BulkImportProgress {
+  phase: 'suppliers' | 'products';
+  done: number;
+  total: number;
+}
+
+export interface BulkImportProductsInput {
+  newSuppliers: Array<{ tempKey: string; name: string }>;
+  toCreate: Array<{
+    payload: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'>;
+    supplierTempKey?: string;
+  }>;
+  toUpdate: Array<{
+    productId: string;
+    patch: Partial<
+      Pick<ProductItem, 'name' | 'unit' | 'binLocation' | 'supplierId' | 'notes'>
+    >;
+    supplierTempKey?: string;
+  }>;
+  onProgress?: (progress: BulkImportProgress) => void;
+}
+
+export interface BulkImportProductsResult {
+  ok: boolean;
+  createdCount: number;
+  updatedCount: number;
+  createdSuppliersCount: number;
+  error?: string;
+}
+
 export interface InventoryContextValue {
   // Store & Active Workspace
   store: InventoryStoreData;
@@ -151,6 +181,7 @@ export interface InventoryContextValue {
     ok: boolean;
     error?: string;
   };
+  bulkImportProducts: (input: BulkImportProductsInput) => Promise<BulkImportProductsResult>;
   deleteProduct: (productId: string) => void;
   recordStockMovement: (input: {
     productId: string;

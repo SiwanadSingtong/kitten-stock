@@ -179,6 +179,37 @@ export async function ensureUserProfile(userId: string, username: string): Promi
   );
 }
 
+const SUPABASE_PAGE_SIZE = 1000;
+const BULK_UPSERT_CHUNK_SIZE = 200;
+
+async function fetchAllRowsForInventories(
+  table: string,
+  invIds: string[],
+  orderBy?: { column: string; ascending: boolean }
+): Promise<{ data: DbRow[]; error: { message: string } | null }> {
+  if (!supabase || invIds.length === 0) return { data: [], error: null };
+  const allRows: DbRow[] = [];
+  let from = 0;
+
+  while (true) {
+    let query = supabase
+      .from(table)
+      .select('*')
+      .in('inventory_id', invIds);
+    if (orderBy) {
+      query = query.order(orderBy.column, { ascending: orderBy.ascending });
+    }
+    const { data, error } = await query.range(from, from + SUPABASE_PAGE_SIZE - 1);
+    if (error) return { data: allRows, error: { message: error.message } };
+    const batch = (data || []) as DbRow[];
+    allRows.push(...batch);
+    if (batch.length < SUPABASE_PAGE_SIZE) break;
+    from += SUPABASE_PAGE_SIZE;
+  }
+
+  return { data: allRows, error: null };
+}
+
 export async function fetchUserInventoryStore(
   userId: string,
   username: string
@@ -247,10 +278,10 @@ export async function fetchUserInventoryStore(
       supabase.from('inventory_invite_codes').select('*').in('inventory_id', invIds).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').in('inventory_id', invIds),
       supabase.from('warehouses').select('*').in('inventory_id', invIds),
-      supabase.from('suppliers').select('*').in('inventory_id', invIds),
-      supabase.from('products').select('*').in('inventory_id', invIds).order('updated_at', { ascending: false }),
-      supabase.from('product_warehouse_stocks').select('*').in('inventory_id', invIds),
-      supabase.from('stock_movements').select('*').in('inventory_id', invIds).order('created_at', { ascending: false }),
+      fetchAllRowsForInventories('suppliers', invIds),
+      fetchAllRowsForInventories('products', invIds, { column: 'updated_at', ascending: false }),
+      fetchAllRowsForInventories('product_warehouse_stocks', invIds),
+      fetchAllRowsForInventories('stock_movements', invIds, { column: 'created_at', ascending: false }),
       supabase.from('stock_counts').select('*').in('inventory_id', invIds).order('created_at', { ascending: false }),
     ]);
 
@@ -508,6 +539,70 @@ export async function upsertProductInDb(product: ProductItem): Promise<{ ok: boo
     updated_at: product.updatedAt,
   });
   return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function bulkUpsertSuppliersInDb(
+  suppliers: SupplierItem[],
+  onProgress?: (done: number, total: number) => void
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
+  const total = suppliers.length;
+  if (total === 0) return { ok: true };
+
+  for (let i = 0; i < total; i += BULK_UPSERT_CHUNK_SIZE) {
+    const chunk = suppliers.slice(i, i + BULK_UPSERT_CHUNK_SIZE).map((sup) => ({
+      id: sup.id,
+      inventory_id: sup.inventoryId,
+      name: sup.name,
+      contact_name: sup.contactName ?? null,
+      phone: sup.phone ?? null,
+      line_id: sup.lineId ?? null,
+      email: sup.email ?? null,
+      lead_time_days: sup.leadTimeDays ?? null,
+      notes: sup.notes ?? null,
+      updated_at: sup.updatedAt,
+    }));
+    const { error } = await supabase.from('suppliers').upsert(chunk, { onConflict: 'id' });
+    if (error) return { ok: false, error: error.message };
+    onProgress?.(Math.min(i + chunk.length, total), total);
+  }
+  return { ok: true };
+}
+
+export async function bulkUpsertProductsInDb(
+  products: ProductItem[],
+  onProgress?: (done: number, total: number) => void
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
+  const total = products.length;
+  if (total === 0) return { ok: true };
+
+  for (let i = 0; i < total; i += BULK_UPSERT_CHUNK_SIZE) {
+    const chunk = products.slice(i, i + BULK_UPSERT_CHUNK_SIZE).map((product) => ({
+      id: product.id,
+      inventory_id: product.inventoryId,
+      sku: product.sku,
+      barcode: product.barcode ?? null,
+      name: product.name,
+      category_id: product.categoryId || null,
+      warehouse_id: product.warehouseId || null,
+      supplier_id: product.supplierId || null,
+      unit: product.unit,
+      cost_price: product.costPrice,
+      selling_price: product.sellingPrice,
+      stock_qty: product.stockQty,
+      min_stock: product.minStock,
+      bin_location: product.binLocation ?? null,
+      image_url: product.imageUrl ?? null,
+      status: product.status,
+      notes: product.notes ?? null,
+      updated_at: product.updatedAt,
+    }));
+    const { error } = await supabase.from('products').upsert(chunk, { onConflict: 'id' });
+    if (error) return { ok: false, error: error.message };
+    onProgress?.(Math.min(i + chunk.length, total), total);
+  }
+  return { ok: true };
 }
 
 export async function deleteProductInDb(productId: string): Promise<{ ok: boolean; error?: string }> {
