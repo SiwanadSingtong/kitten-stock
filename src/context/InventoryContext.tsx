@@ -60,13 +60,15 @@ export interface BulkImportProductsInput {
   toCreate: Array<{
     payload: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'>;
     supplierTempKey?: string;
+    warehouseTempKey?: string;
   }>;
   toUpdate: Array<{
     productId: string;
     patch: Partial<
-      Pick<ProductItem, 'name' | 'unit' | 'binLocation' | 'supplierId' | 'notes'>
+      Pick<ProductItem, 'name' | 'unit' | 'binLocation' | 'supplierId' | 'warehouseId' | 'notes'>
     >;
     supplierTempKey?: string;
+    warehouseTempKey?: string;
   }>;
   stockUpdates?: BulkImportStockUpdateInput[];
   recordMovements?: boolean;
@@ -80,6 +82,7 @@ export interface BulkImportProductsResult {
   stockUpdatedCount: number;
   createdSuppliersCount: number;
   createdWarehousesCount: number;
+  createdWarehouseNames?: string[];
   schemaOutdated?: boolean;
   error?: string;
 }
@@ -221,6 +224,9 @@ export interface InventoryContextValue {
   saveCategory: (input: Omit<CategoryItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => string | undefined;
   deleteCategory: (categoryId: string) => void;
   saveWarehouse: (input: Omit<WarehouseLocation, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => string | undefined;
+  bulkCreateWarehouses: (
+    items: Array<{ name: string; code: string }>
+  ) => Promise<{ ok: boolean; created: WarehouseLocation[]; error?: string }>;
   deleteWarehouse: (warehouseId: string) => void;
   saveSupplier: (input: Omit<SupplierItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => string | undefined;
   deleteSupplier: (supplierId: string) => void;

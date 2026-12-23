@@ -7,6 +7,7 @@ import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDi
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
+import { CardGridSkeleton, LoadingNotice } from '@/components/ui/LoadingState';
 import { Modal } from '@/components/ui/Modal';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -18,12 +19,24 @@ import { type FieldErrors, supplierFormSchema, validateWithSchema } from '@/sche
 import type { SupplierItem } from '@/types/inventory';
 
 export const SuppliersView: React.FC = () => {
-  const { activeInventory, products, saveSupplier, deleteSupplier, showToast } = useInventory();
+  const {
+    activeInventory,
+    isInitialized,
+    authLoading,
+    syncStatus,
+    products,
+    saveSupplier,
+    deleteSupplier,
+    showToast,
+  } = useInventory();
   const [query, setQuery] = useState('');
   const { items: suppliers, isLoading } = useInventorySearch<SupplierItem>({
     scope: 'suppliers',
     query,
   });
+  const isInitialLoading =
+    !isInitialized || authLoading || ((isLoading || syncStatus === 'syncing') && suppliers.length === 0);
+  const isRefreshing = !isInitialLoading && (isLoading || syncStatus === 'syncing');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<SupplierItem | null>(null);
@@ -128,7 +141,13 @@ export const SuppliersView: React.FC = () => {
         placeholder="ค้นหาชื่อร้าน, ผู้ติดต่อ, เบอร์โทร หรือ Line ID..."
       />
 
-      {suppliers.length === 0 ? (
+      {isInitialLoading ? (
+        <CardGridSkeleton
+          count={4}
+          columnsClass="grid-cols-1 md:grid-cols-2 gap-4"
+          message="กำลังโหลดข้อมูลซัพพลายเออร์..."
+        />
+      ) : suppliers.length === 0 ? (
         query.trim().length > 0 ? (
           <EmptyState
             variant="no-results"
@@ -164,7 +183,9 @@ export const SuppliersView: React.FC = () => {
           />
         )
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-3">
+          {isRefreshing && <LoadingNotice message="กำลังอัปเดตข้อมูลซัพพลายเออร์..." />}
+          <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 transition-opacity duration-150 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
           {suppliers.map((sup) => {
             const needReorder = reorderBySupplier.get(sup.id) || [];
             return (
@@ -264,6 +285,7 @@ export const SuppliersView: React.FC = () => {
               </div>
             );
           })}
+          </div>
         </div>
       )}
 

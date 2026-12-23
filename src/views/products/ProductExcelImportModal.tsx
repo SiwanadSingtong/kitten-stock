@@ -54,6 +54,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
     warehouses,
     warehouseStocks,
     saveWarehouse,
+    bulkCreateWarehouses,
     bulkImportProducts,
     showToast,
   } = useInventory();
@@ -78,6 +79,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
 
   const [filterTab, setFilterTab] = useState<PreviewFilterTab>('all');
   const [previewPage, setPreviewPage] = useState(1);
+  const [creatingWarehouses, setCreatingWarehouses] = useState(false);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState<BulkImportProgress | null>(null);
 
@@ -86,16 +88,18 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
     [warehouses]
   );
 
-  // Sync default toggles when modal opens
+  // Sync default toggles and reset stale targetWarehouseId when switching inventories
   useEffect(() => {
     if (open) {
       setAutoCreateSuppliers(canManageSuppliers);
       setAutoCreateWarehouses(canManageCategories);
-      if (!targetWarehouseId && defaultWarehouseId) {
+      if (targetWarehouseId && !warehouses.some((w) => w.id === targetWarehouseId)) {
+        setTargetWarehouseId(defaultWarehouseId);
+      } else if (!targetWarehouseId && defaultWarehouseId) {
         setTargetWarehouseId(defaultWarehouseId);
       }
     }
-  }, [open, canManageSuppliers, canManageCategories, defaultWarehouseId, targetWarehouseId]);
+  }, [open, canManageSuppliers, canManageCategories, warehouses, defaultWarehouseId, targetWarehouseId]);
 
   const resetState = useCallback(() => {
     setFileName('');
@@ -152,10 +156,25 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
   );
 
   const handleQuickCreateWarehouse = (name: string, code: string) => {
-    if (!canManageCategories || importing) return;
+    if (!canManageCategories || importing || creatingWarehouses) return;
     const newId = saveWarehouse({ name, code });
     if (newId) {
       setTargetWarehouseId(newId);
+    }
+  };
+
+  const handleCreateMissingWarehousesNow = async () => {
+    if (!parseResult || !parseResult.ok || !canManageCategories || importing || creatingWarehouses) {
+      return;
+    }
+    if (parseResult.missingWarehouses.length === 0) return;
+    setCreatingWarehouses(true);
+    const res = await bulkCreateWarehouses(
+      parseResult.missingWarehouses.map((w) => ({ name: w.name, code: w.code }))
+    );
+    setCreatingWarehouses(false);
+    if (res.ok && res.created.length > 0 && !targetWarehouseId) {
+      setTargetWarehouseId(res.created[0].id);
     }
   };
 
@@ -169,7 +188,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
       defaultWarehouseId: defaultWarehouseId || undefined,
       targetWarehouseId: targetWarehouseId || undefined,
       stockColIndex: canStockAdjust ? stockColIndex : null,
-      warehouseColIndex: canStockAdjust && stockColIndex !== null ? warehouseColIndex : null,
+      warehouseColIndex,
       autoCreateSuppliers: canManageSuppliers && autoCreateSuppliers,
       autoCreateWarehouses: canManageCategories && autoCreateWarehouses,
     });
@@ -279,6 +298,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
       .map((item) => ({
         payload: item.createPayload,
         supplierTempKey: item.supplierTempKey,
+        warehouseTempKey: item.warehouseTempKey,
       }));
 
     const toUpdate = parseResult.items
@@ -294,6 +314,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
         productId: item.existingProductId,
         patch: item.updatePatch,
         supplierTempKey: item.supplierTempKey,
+        warehouseTempKey: item.warehouseTempKey,
       }));
 
     const stockUpdates: BulkImportStockUpdateInput[] = [];
@@ -562,14 +583,14 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                     <MapPin size={14} className="text-(--pastel-slate-text)" />
                     ตั้งค่าการอัพเดทสต็อกนับใหม่และจุดจัดเก็บ
                   </div>
-                  {canManageCategories && stockColIndex !== null && (!hasFrontWarehouse || !hasBackWarehouse) && (
+                  {canManageCategories && (!hasFrontWarehouse || !hasBackWarehouse) && (
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {!hasFrontWarehouse && (
                         <button
                           type="button"
-                          disabled={importing}
+                          disabled={importing || creatingWarehouses}
                           onClick={() => handleQuickCreateWarehouse('หน้าร้าน', 'FRONT')}
-                          className="ks-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1"
+                          className="ks-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
                         >
                           <Plus size={11} />
                           สร้างจุด “หน้าร้าน”
@@ -578,9 +599,9 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                       {!hasBackWarehouse && (
                         <button
                           type="button"
-                          disabled={importing}
+                          disabled={importing || creatingWarehouses}
                           onClick={() => handleQuickCreateWarehouse('หลังร้าน', 'BACK')}
-                          className="ks-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1"
+                          className="ks-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
                         >
                           <Plus size={11} />
                           สร้างจุด “หลังร้าน”
@@ -649,12 +670,8 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                       คอลัมน์ระบุจุดจัดเก็บในไฟล์ (ตัวเลือก)
                     </label>
                     <select
-                      value={
-                        canStockAdjust && stockColIndex !== null && warehouseColIndex !== null
-                          ? String(warehouseColIndex)
-                          : ''
-                      }
-                      disabled={!canStockAdjust || stockColIndex === null || importing}
+                      value={warehouseColIndex !== null ? String(warehouseColIndex) : ''}
+                      disabled={importing || creatingWarehouses}
                       onChange={(e) => {
                         const val = e.target.value;
                         setWarehouseColIndex(val === '' ? null : Number(val));
@@ -671,6 +688,55 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                     </select>
                   </div>
                 </div>
+
+                {/* Fast-create missing locations banner */}
+                {parseResult.missingWarehouses.length > 0 && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg border border-(--border-hairline) bg-(--pastel-slate-bg) px-3.5 py-2.5 text-xs">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="font-semibold text-(--pastel-slate-text) inline-flex items-center gap-1.5">
+                        <MapPin size={13} />
+                        พบสถานที่เก็บใหม่ในไฟล์ Excel ที่ยังไม่มีในระบบ ({parseResult.missingWarehouses.length} แห่ง)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {parseResult.missingWarehouses.map((wh) => (
+                          <span
+                            key={wh.tempKey}
+                            className="inline-flex items-center gap-1 rounded-full bg-(--bg-surface) border border-(--border-hairline) px-2 py-0.5 text-[11px] text-(--text-primary)"
+                          >
+                            {wh.name}
+                            <span className="font-mono-num text-[10px] text-(--text-muted)">
+                              ({wh.code})
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-(--pastel-slate-text)">
+                        {canManageCategories && autoCreateWarehouses
+                          ? 'ระบบจะเพิ่มสถานที่เก็บเหล่านี้ให้อัตโนมัติเมื่อกดยืนยันนำเข้า หรือกดสร้างล่วงหน้าได้ทันที'
+                          : canManageCategories
+                          ? 'กดปุ่มด้านขวาเพื่อสร้างสถานที่เก็บทั้งหมดให้อัตโนมัติทันที'
+                          : 'บัญชีของคุณไม่มีสิทธิ์สร้างจุดจัดเก็บ กรุณาแจ้งผู้ดูแลคลังเพิ่มสถานที่เก็บเหล่านี้ก่อนนำเข้า'}
+                      </p>
+                    </div>
+                    {canManageCategories && (
+                      <button
+                        type="button"
+                        disabled={importing || creatingWarehouses}
+                        onClick={() => void handleCreateMissingWarehousesNow()}
+                        className="ks-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+                      >
+                        {creatingWarehouses ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Plus size={13} />
+                        )}
+                        {creatingWarehouses
+                          ? 'กำลังสร้าง...'
+                          : `สร้างสถานที่เก็บทันที (+${parseResult.missingWarehouses.length})`}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -763,7 +829,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                       </label>
                     </Tooltip>
 
-                    {showStockColumn && warehouseColIndex !== null && (
+                    {warehouseColIndex !== null && (
                       <label
                         className={`inline-flex items-center gap-2 select-none ${
                           canManageCategories && !importing
@@ -956,7 +1022,19 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                               )}
                             </td>
                             <td className="px-3 py-2 align-top text-(--text-secondary) whitespace-nowrap">
-                              {item.binLocation || '-'}
+                              <div>{item.binLocation || '-'}</div>
+                              {!showStockColumn && warehouseColIndex !== null && item.warehouseName && (
+                                <div className="mt-1">
+                                  <span
+                                    className={`ks-badge text-[10px] ${
+                                      item.isNewWarehouse ? 'ks-badge-info' : 'ks-badge-neutral'
+                                    }`}
+                                  >
+                                    {item.warehouseName}
+                                    {item.isNewWarehouse ? ' (ใหม่)' : ''}
+                                  </span>
+                                </div>
+                              )}
                             </td>
                             {showStockColumn && (
                               <td className="px-3 py-2 align-top whitespace-nowrap font-mono-num">

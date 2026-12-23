@@ -1181,12 +1181,16 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const resolvedSupplierId = entry.supplierTempKey
           ? tempKeyToSupplierId.get(entry.supplierTempKey)
           : entry.payload.supplierId;
+        const resolvedWarehouseId = entry.warehouseTempKey
+          ? tempKeyToWarehouseId.get(entry.warehouseTempKey)
+          : entry.payload.warehouseId;
         return {
           ...entry.payload,
           id,
           inventoryId: effectiveInventoryId,
           sku: cleanSku,
           supplierId: resolvedSupplierId,
+          warehouseId: resolvedWarehouseId,
           updatedAt: now,
         };
       });
@@ -1204,12 +1208,19 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const existing = existingMap.get(entry.productId);
         if (!existing) continue;
         const hasCatalogChanges =
-          Object.keys(entry.patch).length > 0 || Boolean(entry.supplierTempKey);
+          Object.keys(entry.patch).length > 0 ||
+          Boolean(entry.supplierTempKey) ||
+          Boolean(entry.warehouseTempKey);
         const resolvedSupplierId = entry.supplierTempKey
           ? tempKeyToSupplierId.get(entry.supplierTempKey)
           : entry.patch.supplierId !== undefined
           ? entry.patch.supplierId
           : existing.supplierId;
+        const resolvedWarehouseId = entry.warehouseTempKey
+          ? tempKeyToWarehouseId.get(entry.warehouseTempKey)
+          : entry.patch.warehouseId !== undefined
+          ? entry.patch.warehouseId
+          : existing.warehouseId;
         const nextProduct: ProductItem = {
           ...existing,
           ...entry.patch,
@@ -1221,7 +1232,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           sellingPrice: existing.sellingPrice,
           minStock: existing.minStock,
           categoryId: existing.categoryId,
-          warehouseId: existing.warehouseId,
+          warehouseId: resolvedWarehouseId,
           barcode: existing.barcode,
           imageUrl: existing.imageUrl,
           status: existing.status,
@@ -1441,6 +1452,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const allProductUpserts = [...finalCreatedProducts, ...finalUpdatedProducts];
 
       let schemaOutdated = false;
+      let movementsSaved = generatedMovements.length > 0;
 
       if (authUser && supabase) {
         setSyncStatus('syncing');
@@ -1530,8 +1542,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
 
         if (generatedMovements.length > 0) {
-          // Best-effort audit log insert
-          void bulkInsertStockMovementsInDb(generatedMovements);
+          const movRes = await bulkInsertStockMovementsInDb(generatedMovements);
+          movementsSaved = movRes.ok;
         }
 
         setSyncStatus('synced');
@@ -1567,11 +1579,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ],
           warehouseStocks: nextWs,
           movements:
-            generatedMovements.length > 0
+            movementsSaved && generatedMovements.length > 0
               ? [...generatedMovements, ...prev.movements]
               : prev.movements,
         };
       });
+
+      const createdWarehouseNames = createdWarehouses.map((w) => w.name);
+      const formatWhList = (names: string[]) =>
+        names.length <= 4 ? names.join(', ') : `${names.slice(0, 4).join(', ')} และอีก ${names.length - 4} แห่ง`;
 
       const updatedCount = new Set([...updatedCatalogIds, ...Array.from(stockTouchedProductIds).filter((id) => !newlyCreatedIds.has(id))]).size;
       const parts: string[] = [];
@@ -1579,7 +1595,9 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (updatedCount > 0) parts.push(`อัพเดท ${updatedCount} รายการ`);
       if (stockInputs.length > 0) parts.push(`สต็อกนับใหม่ ${stockInputs.length} จุด`);
       if (createdSuppliers.length > 0) parts.push(`ซัพพลายเออร์ใหม่ ${createdSuppliers.length} ราย`);
-      if (createdWarehouses.length > 0) parts.push(`จุดจัดเก็บใหม่ ${createdWarehouses.length} จุด`);
+      if (createdWarehouses.length > 0) {
+        parts.push(`เพิ่มจุดจัดเก็บใหม่: ${formatWhList(createdWarehouseNames)}`);
+      }
 
       if (schemaOutdated) {
         showToast(
@@ -1602,6 +1620,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         stockUpdatedCount: stockInputs.length,
         createdSuppliersCount: createdSuppliers.length,
         createdWarehousesCount: createdWarehouses.length,
+        createdWarehouseNames,
         schemaOutdated,
       };
     },
@@ -2008,6 +2027,77 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [commitStore, effectiveInventoryId, runRemoteMutation]
   );
 
+  const bulkCreateWarehouses: InventoryContextValue['bulkCreateWarehouses'] = useCallback(
+    async (items) => {
+      if (!effectiveInventoryId) {
+        return { ok: false, created: [], error: 'ไม่พบคลังสินค้าที่ใช้งาน' };
+      }
+      const existingNames = new Set(
+        warehouses.map((w) => w.name.replace(/\s+/g, ' ').trim().toLowerCase())
+      );
+      const usedCodes = new Set(warehouses.map((w) => w.code.trim().toUpperCase()));
+      const now = new Date().toISOString();
+      const created: WarehouseLocation[] = [];
+
+      for (const item of items) {
+        const cleanName = item.name.replace(/\s+/g, ' ').trim();
+        if (!cleanName) continue;
+        const nameKey = cleanName.toLowerCase();
+        if (existingNames.has(nameKey)) continue;
+        existingNames.add(nameKey);
+
+        const baseCode = (item.code || `WH-${warehouses.length + created.length + 1}`)
+          .trim()
+          .toUpperCase();
+        let finalCode = baseCode;
+        let suffix = 2;
+        while (usedCodes.has(finalCode)) {
+          finalCode = `${baseCode}-${suffix}`;
+          suffix++;
+        }
+        usedCodes.add(finalCode);
+
+        created.push({
+          id: createId('wh'),
+          inventoryId: effectiveInventoryId,
+          name: cleanName,
+          code: finalCode,
+          updatedAt: now,
+        });
+      }
+
+      if (created.length === 0) {
+        return { ok: true, created: [] };
+      }
+
+      if (authUser && supabase) {
+        setSyncStatus('syncing');
+        const res = await bulkUpsertWarehousesInDb(created);
+        if (!res.ok) {
+          setSyncStatus('error');
+          const errMsg = res.error || 'เกิดข้อผิดพลาด';
+          showToast(`สร้างจุดจัดเก็บไม่สำเร็จ: ${errMsg}`, 'error');
+          return { ok: false, created: [], error: errMsg };
+        }
+        setSyncStatus('synced');
+      }
+
+      commitStore((prev) => ({
+        ...prev,
+        warehouses: [...created, ...prev.warehouses],
+      }));
+
+      const names = created.map((w) => w.name);
+      const preview =
+        names.length <= 4
+          ? names.join(', ')
+          : `${names.slice(0, 4).join(', ')} และอีก ${names.length - 4} แห่ง`;
+      showToast(`เพิ่มสถานที่เก็บใหม่ให้เรียบร้อยแล้ว: ${preview}`, 'success');
+      return { ok: true, created };
+    },
+    [authUser, commitStore, effectiveInventoryId, showToast, warehouses]
+  );
+
   const deleteWarehouse = useCallback(
     (warehouseId: string) => {
       commitStore((prev) => {
@@ -2222,6 +2312,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     saveCategory,
     deleteCategory,
     saveWarehouse,
+    bulkCreateWarehouses,
     deleteWarehouse,
     saveSupplier,
     deleteSupplier,

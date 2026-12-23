@@ -8,6 +8,7 @@ import { DatePicker } from '@/components/ui/DatePicker';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
+import { CardGridSkeleton, LoadingNotice } from '@/components/ui/LoadingState';
 import { Modal } from '@/components/ui/Modal';
 import { QuickAddSelect } from '@/components/ui/QuickAddSelect';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -38,6 +39,9 @@ export const MovementsView: React.FC = () => {
   const {
     activeInventory,
     currentMembership,
+    isInitialized,
+    authLoading,
+    syncStatus,
     products,
     warehouses,
     getProductWarehouseStock,
@@ -57,6 +61,10 @@ export const MovementsView: React.FC = () => {
     query,
     type: filterType,
   });
+
+  const isInitialLoading =
+    !isInitialized || authLoading || ((isLoading || syncStatus === 'syncing') && rawItems.length === 0);
+  const isRefreshing = !isInitialLoading && (isLoading || syncStatus === 'syncing');
 
   const items = useMemo(() => {
     return rawItems.filter((m) => {
@@ -252,7 +260,29 @@ export const MovementsView: React.FC = () => {
         </div>
       </div>
 
-      {items.length === 0 ? (
+      {isInitialLoading ? (
+        <>
+          <DataTable
+            headers={[
+              { label: 'วันที่' },
+              { label: 'ประเภท' },
+              { label: 'สินค้า / SKU' },
+              { label: 'เปลี่ยนแปลง', align: 'right' },
+              { label: 'ยอดก่อน → หลัง', align: 'right' },
+              { label: 'อ้างอิง & ผู้บันทึก' },
+            ]}
+            loading
+            loadingMessage="กำลังโหลดประวัติความเคลื่อนไหว..."
+            skeletonRows={6}
+          />
+          <CardGridSkeleton
+            count={4}
+            columnsClass="grid-cols-1 gap-2.5"
+            mobileOnly
+            message="กำลังโหลดประวัติความเคลื่อนไหว..."
+          />
+        </>
+      ) : items.length === 0 ? (
         query.trim().length > 0 || filterType !== 'all' || Boolean(fromDate) || Boolean(toDate) ? (
           <EmptyState
             variant="no-results"
@@ -303,6 +333,8 @@ export const MovementsView: React.FC = () => {
               { label: 'ยอดก่อน → หลัง', align: 'right' },
               { label: 'อ้างอิง & ผู้บันทึก' },
             ]}
+            isRefreshing={isRefreshing}
+            loadingMessage="กำลังอัปเดตประวัติความเคลื่อนไหว..."
           >
             {items.map((mov) => {
               const prod = productMap.get(mov.productId);
@@ -370,7 +402,12 @@ export const MovementsView: React.FC = () => {
             })}
           </DataTable>
 
-          <div className="grid md:hidden grid-cols-1 gap-2.5">
+          {isRefreshing && (
+            <div className="md:hidden">
+              <LoadingNotice message="กำลังอัปเดตประวัติความเคลื่อนไหว..." />
+            </div>
+          )}
+          <div className={`grid md:hidden grid-cols-1 gap-2.5 transition-opacity duration-150 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
             {items.map((mov) => {
               const prod = productMap.get(mov.productId);
               const meta = MOVEMENT_TYPE_META[mov.type];

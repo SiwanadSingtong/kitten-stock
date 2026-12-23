@@ -144,12 +144,16 @@ export interface ProductExcelPreviewItem {
   supplierId?: string;
   supplierTempKey?: string;
   isNewSupplier: boolean;
+  warehouseName?: string;
+  warehouseId?: string;
+  warehouseTempKey?: string;
+  isNewWarehouse?: boolean;
   changedFields: string[];
   existingProductId?: string;
   stockUpdates: ProductExcelStockPreview[];
   createPayload?: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'>;
   updatePatch?: Partial<
-    Pick<ProductItem, 'name' | 'unit' | 'binLocation' | 'supplierId' | 'notes'>
+    Pick<ProductItem, 'name' | 'unit' | 'binLocation' | 'supplierId' | 'warehouseId' | 'notes'>
   >;
 }
 
@@ -165,6 +169,7 @@ export interface ProductExcelSummary {
   errorCount: number;
   newSuppliersCount: number;
   newWarehousesCount: number;
+  missingWarehousesCount: number;
 }
 
 export type ProductExcelParseResult =
@@ -177,6 +182,8 @@ export type ProductExcelParseResult =
       items: ProductExcelPreviewItem[];
       newSuppliers: ProductExcelNewSupplier[];
       newWarehouses: ProductExcelNewWarehouse[];
+      /** All unique locations referenced in the Excel location column that do not exist yet. */
+      missingWarehouses: ProductExcelNewWarehouse[];
       errors: ProductExcelRowError[];
       summary: ProductExcelSummary;
     };
@@ -363,16 +370,32 @@ export function normalizeWarehouseKey(name: string): string {
   return name.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-export function generateWarehouseCode(name: string, index: number): string {
+export function generateWarehouseCode(
+  name: string,
+  index: number,
+  usedCodes?: Set<string>
+): string {
   const clean = name.trim();
-  if (clean.includes('หน้าร้าน')) return 'FRONT';
-  if (clean.includes('หลังร้าน')) return 'BACK';
-  const ascii = clean
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .toUpperCase()
-    .slice(0, 6);
-  if (ascii.length >= 2) return ascii;
-  return `WH-${String(index + 1).padStart(2, '0')}`;
+  let base: string;
+  if (clean.includes('หน้าร้าน')) base = 'FRONT';
+  else if (clean.includes('หลังร้าน')) base = 'BACK';
+  else {
+    const ascii = clean
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(0, 6);
+    base = ascii.length >= 2 ? ascii : `WH-${String(index + 1).padStart(2, '0')}`;
+  }
+
+  if (!usedCodes) return base;
+  let candidate = base;
+  let suffix = 2;
+  while (usedCodes.has(candidate.toUpperCase())) {
+    candidate = `${base}-${suffix}`;
+    suffix++;
+  }
+  usedCodes.add(candidate.toUpperCase());
+  return candidate;
 }
 
 interface ColumnMap {
@@ -478,6 +501,7 @@ interface DeduplicatedRow {
   packSize: string;
   binLocation: string;
   supplierName: string;
+  warehouseName: string;
   rowNumber: number;
   sourceRows: number[];
 }
@@ -527,12 +551,33 @@ export function parseProductExcelRows(
 
   const warehouseById = new Map(existingWarehouses.map((w) => [w.id, w]));
   const warehouseByKey = new Map<string, WarehouseLocation>();
+  const usedWarehouseCodes = new Set<string>();
   for (const wh of existingWarehouses) {
     warehouseByKey.set(normalizeWarehouseKey(wh.name), wh);
     warehouseByKey.set(normalizeWarehouseKey(wh.code), wh);
+    if (wh.code) usedWarehouseCodes.add(wh.code.trim().toUpperCase());
   }
 
+  const missingWarehousesMap = new Map<string, ProductExcelNewWarehouse>();
   const newWarehousesMap = new Map<string, ProductExcelNewWarehouse>();
+  const recordMissingWarehouse = (rawWarehouseName: string): ProductExcelNewWarehouse => {
+    const key = normalizeWarehouseKey(rawWarehouseName);
+    let entry = missingWarehousesMap.get(key);
+    if (!entry) {
+      entry = {
+        tempKey: key,
+        name: rawWarehouseName,
+        code: generateWarehouseCode(
+          rawWarehouseName,
+          existingWarehouses.length + missingWarehousesMap.size,
+          usedWarehouseCodes
+        ),
+      };
+      missingWarehousesMap.set(key, entry);
+    }
+    return entry;
+  };
+
   const resolveWarehouseForRow = (
     rawWarehouseName: string
   ): {
@@ -553,22 +598,14 @@ export function parseProductExcelRows(
           isNewWarehouse: false,
         };
       }
+      const missingEntry = recordMissingWarehouse(rawWarehouseName);
       if (autoCreateWarehouses) {
-        let created = newWarehousesMap.get(key);
-        if (!created) {
-          created = {
-            tempKey: key,
-            name: rawWarehouseName,
-            code: generateWarehouseCode(
-              rawWarehouseName,
-              existingWarehouses.length + newWarehousesMap.size
-            ),
-          };
-          newWarehousesMap.set(key, created);
+        if (!newWarehousesMap.has(key)) {
+          newWarehousesMap.set(key, missingEntry);
         }
         return {
           warehouseKey: `new:${key}`,
-          warehouseLabel: created.name,
+          warehouseLabel: missingEntry.name,
           warehouseTempKey: key,
           isNewWarehouse: true,
         };
@@ -691,6 +728,7 @@ export function parseProductExcelRows(
       if (packSize) existingDup.packSize = packSize;
       if (safeBin) existingDup.binLocation = safeBin;
       if (supplierName) existingDup.supplierName = supplierName;
+      if (rawWarehouseName) existingDup.warehouseName = rawWarehouseName;
     } else {
       dedupedMap.set(sku, {
         sku,
@@ -699,9 +737,15 @@ export function parseProductExcelRows(
         packSize,
         binLocation: safeBin,
         supplierName,
+        warehouseName: rawWarehouseName,
         rowNumber,
         sourceRows: [rowNumber],
       });
+    }
+
+    // Track missing/new storage locations even when stockColIndex is not selected
+    if (rawWarehouseName && stockColIndex === null) {
+      resolveWarehouseForRow(rawWarehouseName);
     }
 
     if (stockColIndex !== null && parsedStock.present && parsedStock.value !== undefined) {
@@ -803,6 +847,7 @@ export function parseProductExcelRows(
   for (const row of dedupedMap.values()) {
     const existing = existingProductBySku.get(row.sku);
     const supResolved = resolveSupplier(row.supplierName);
+    const rowWhResolved = row.warehouseName ? resolveWarehouseForRow(row.warehouseName) : null;
     const pendingStocks = Array.from(stockEntriesBySku.get(row.sku)?.values() || []);
 
     const stockUpdates: ProductExcelStockPreview[] = pendingStocks.map((entry) => {
@@ -841,11 +886,18 @@ export function parseProductExcelRows(
       const nextBin = row.binLocation || undefined;
       const nextNotes = mergePackSizeIntoNotes(undefined, row.packSize);
       const initialTotalStock = stockUpdates.reduce((sum, s) => sum + s.newQty, 0);
-      const firstWarehouseId =
-        stockUpdates.find((s) => s.warehouseId)?.warehouseId ||
-        context.targetWarehouseId ||
-        context.defaultWarehouseId ||
+      const firstStockWithWh = stockUpdates.find((s) => s.warehouseId || s.warehouseTempKey);
+      const resolvedWhId =
+        firstStockWithWh?.warehouseId ||
+        rowWhResolved?.warehouseId ||
+        (!firstStockWithWh?.warehouseTempKey && !rowWhResolved?.warehouseTempKey
+          ? context.targetWarehouseId || context.defaultWarehouseId
+          : undefined) ||
         undefined;
+      const resolvedWhTempKey =
+        firstStockWithWh?.warehouseTempKey || rowWhResolved?.warehouseTempKey;
+      const resolvedWhName =
+        firstStockWithWh?.warehouseLabel || rowWhResolved?.warehouseLabel || '';
 
       items.push({
         action: 'create',
@@ -860,6 +912,10 @@ export function parseProductExcelRows(
         supplierId: supResolved.supplierId,
         supplierTempKey: supResolved.supplierTempKey,
         isNewSupplier: supResolved.isNewSupplier,
+        warehouseName: resolvedWhName,
+        warehouseId: resolvedWhId,
+        warehouseTempKey: resolvedWhTempKey,
+        isNewWarehouse: Boolean(resolvedWhTempKey),
         changedFields: [],
         stockUpdates,
         createPayload: {
@@ -870,7 +926,7 @@ export function parseProductExcelRows(
           sellingPrice: 0,
           stockQty: stockUpdates.length > 0 ? initialTotalStock : 0,
           minStock: 0,
-          warehouseId: firstWarehouseId,
+          warehouseId: resolvedWhId,
           binLocation: nextBin,
           supplierId: supResolved.supplierId,
           status: 'active',
@@ -905,6 +961,22 @@ export function parseProductExcelRows(
       }
     }
 
+    let nextWarehouseId = existing.warehouseId;
+    let nextWarehouseTempKey: string | undefined;
+    let warehouseChanged = false;
+    if (warehouseColIndex !== null && rowWhResolved) {
+      if (rowWhResolved.warehouseId) {
+        if (rowWhResolved.warehouseId !== existing.warehouseId) {
+          nextWarehouseId = rowWhResolved.warehouseId;
+          warehouseChanged = true;
+        }
+      } else if (rowWhResolved.warehouseTempKey) {
+        nextWarehouseId = undefined;
+        nextWarehouseTempKey = rowWhResolved.warehouseTempKey;
+        warehouseChanged = true;
+      }
+    }
+
     const catalogChangedFields: string[] = [];
     if (nextName !== existing.name) catalogChangedFields.push('ชื่อสินค้า');
     if (nextUnit !== existing.unit) catalogChangedFields.push('หน่วยนับ');
@@ -916,6 +988,9 @@ export function parseProductExcelRows(
     }
     if (supplierChanged) {
       catalogChangedFields.push('ซัพพลายเออร์');
+    }
+    if (warehouseChanged) {
+      catalogChangedFields.push('จุดจัดเก็บ');
     }
 
     changedFields.push(...catalogChangedFields);
@@ -937,6 +1012,9 @@ export function parseProductExcelRows(
         supplierName: row.supplierName,
         supplierId: existing.supplierId,
         isNewSupplier: false,
+        warehouseName: rowWhResolved?.warehouseLabel || '',
+        warehouseId: existing.warehouseId,
+        isNewWarehouse: false,
         changedFields: [],
         existingProductId: existing.id,
         stockUpdates: [],
@@ -956,6 +1034,10 @@ export function parseProductExcelRows(
         supplierId: nextSupplierId,
         supplierTempKey: nextSupplierTempKey,
         isNewSupplier: Boolean(nextSupplierTempKey),
+        warehouseName: rowWhResolved?.warehouseLabel || '',
+        warehouseId: nextWarehouseId,
+        warehouseTempKey: nextWarehouseTempKey,
+        isNewWarehouse: Boolean(nextWarehouseTempKey),
         changedFields,
         existingProductId: existing.id,
         stockUpdates,
@@ -966,6 +1048,7 @@ export function parseProductExcelRows(
                 unit: nextUnit,
                 binLocation: nextBinLocation,
                 supplierId: nextSupplierId,
+                ...(warehouseChanged && nextWarehouseId ? { warehouseId: nextWarehouseId } : {}),
                 notes: nextNotes,
               }
             : {},
@@ -978,6 +1061,7 @@ export function parseProductExcelRows(
     items,
     newSuppliers: Array.from(newSuppliersMap.values()),
     newWarehouses: Array.from(newWarehousesMap.values()),
+    missingWarehouses: Array.from(missingWarehousesMap.values()),
     errors,
     summary: {
       totalDataRows,
@@ -991,6 +1075,7 @@ export function parseProductExcelRows(
       errorCount: errors.length,
       newSuppliersCount: newSuppliersMap.size,
       newWarehousesCount: newWarehousesMap.size,
+      missingWarehousesCount: missingWarehousesMap.size,
     },
   };
 }

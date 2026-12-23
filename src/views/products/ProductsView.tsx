@@ -23,6 +23,7 @@ import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDi
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
+import { CardGridSkeleton, LoadingNotice } from '@/components/ui/LoadingState';
 import { Modal } from '@/components/ui/Modal';
 import { QuickAddSelect } from '@/components/ui/QuickAddSelect';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -61,6 +62,9 @@ export const ProductsView: React.FC = () => {
   const {
     activeInventory,
     currentMembership,
+    isInitialized,
+    authLoading,
+    syncStatus,
     categories,
     warehouses,
     warehouseStocks,
@@ -91,6 +95,10 @@ export const ProductsView: React.FC = () => {
     status: filterStatus,
     limit: 10_000,
   });
+
+  const isInitialLoading =
+    !isInitialized || authLoading || ((isLoading || syncStatus === 'syncing') && rawItems.length === 0);
+  const isRefreshing = !isInitialLoading && (isLoading || syncStatus === 'syncing');
 
   const pwsByProductAndWh = useMemo(() => {
     const map = new Map<string, (typeof warehouseStocks)[number]>();
@@ -323,8 +331,19 @@ export const ProductsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">รายการสินค้า &amp; SKU</h1>
-          <p className="text-xs text-(--text-secondary) mt-0.5">
-            คลัง {activeInventory?.name} · แสดง {items.length} รายการ
+          <p className="text-xs text-(--text-secondary) mt-0.5 flex items-center gap-2 flex-wrap">
+            <span>
+              คลัง {activeInventory?.name} ·{' '}
+              {isInitialLoading
+                ? 'กำลังโหลดรายการสินค้า...'
+                : `แสดง ${formatNumber(items.length)} รายการ`}
+            </span>
+            {isRefreshing && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-(--text-muted)">
+                <Loader2 size={11} className="animate-spin" />
+                กำลังอัปเดต...
+              </span>
+            )}
           </p>
         </div>
 
@@ -432,8 +451,31 @@ export const ProductsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Empty / No-Results State */}
-      {items.length === 0 ? (
+      {/* Loading / Empty / No-Results State */}
+      {isInitialLoading ? (
+        <>
+          {viewMode === 'table' && (
+            <DataTable
+              headers={[
+                { label: 'สินค้า / SKU' },
+                { label: 'หมวดหมู่ & จุดเก็บ' },
+                { label: 'สต็อกเดิม', align: 'right' },
+                { label: 'สต็อกล่าสุด', align: 'right' },
+                { label: 'สถานะ' },
+                { label: 'จัดการ', align: 'right' },
+              ]}
+              loading
+              loadingMessage="กำลังโหลดรายการสินค้า..."
+              skeletonRows={6}
+            />
+          )}
+          <CardGridSkeleton
+            count={6}
+            mobileOnly={viewMode === 'table'}
+            message="กำลังโหลดรายการสินค้า..."
+          />
+        </>
+      ) : items.length === 0 ? (
         query.trim().length > 0 ||
         filterStatus !== 'all' ||
         filterCat !== 'all' ||
@@ -499,12 +541,20 @@ export const ProductsView: React.FC = () => {
                 { label: 'สถานะ' },
                 { label: 'จัดการ', align: 'right' },
               ]}
+              isRefreshing={isRefreshing}
+              loadingMessage="กำลังอัปเดตรายการสินค้า..."
             >
               {pagedItems.map((item) => {
                 const cat = catMap.get(item.categoryId || '');
                 const wh = whMap.get(item.warehouseId || '');
-                const health = STOCK_HEALTH_META[getProductStockHealth(item)];
                 const displayStock = getDisplayStock(item);
+                const health = STOCK_HEALTH_META[
+                  getProductStockHealth({
+                    stockQty: displayStock.current,
+                    minStock: item.minStock,
+                    status: item.status,
+                  })
+                ];
                 const delta =
                   displayStock.previous !== undefined
                     ? displayStock.current - displayStock.previous
@@ -655,15 +705,28 @@ export const ProductsView: React.FC = () => {
           )}
 
           {/* Responsive Card Grid (always on mobile, or when viewMode === 'grid') */}
+          {isRefreshing && (
+            <div className={viewMode === 'table' ? 'md:hidden' : ''}>
+              <LoadingNotice message="กำลังอัปเดตรายการสินค้า..." />
+            </div>
+          )}
           <div
             className={`${
               viewMode === 'table' ? 'grid md:hidden' : 'grid'
-            } grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5`}
+            } grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 transition-opacity duration-150 ${
+              isRefreshing ? 'opacity-70' : 'opacity-100'
+            }`}
           >
             {pagedItems.map((item) => {
               const cat = catMap.get(item.categoryId || '');
-              const health = STOCK_HEALTH_META[getProductStockHealth(item)];
               const displayStock = getDisplayStock(item);
+              const health = STOCK_HEALTH_META[
+                getProductStockHealth({
+                  stockQty: displayStock.current,
+                  minStock: item.minStock,
+                  status: item.status,
+                })
+              ];
               const delta =
                 displayStock.previous !== undefined
                   ? displayStock.current - displayStock.previous

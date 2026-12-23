@@ -3,8 +3,10 @@
 import { CheckCircle2, ClipboardCheck, Loader2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { DataTable } from '@/components/data-display/DataTable';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { CardGridSkeleton } from '@/components/ui/LoadingState';
 import { useInventory } from '@/context/InventoryContext';
 import { formatNumber, formatThaiDate, getTodayDateString } from '@/lib/format';
 import { useActionLoading } from '@/lib/useActionLoading';
@@ -12,6 +14,9 @@ import { useActionLoading } from '@/lib/useActionLoading';
 export const StockCountView: React.FC = () => {
   const {
     activeInventory,
+    isInitialized,
+    authLoading,
+    syncStatus,
     products,
     warehouses,
     warehouseStocks,
@@ -20,6 +25,8 @@ export const StockCountView: React.FC = () => {
     commitStockCount,
     showToast,
   } = useInventory();
+  const isInitialLoading =
+    !isInitialized || authLoading || (syncStatus === 'syncing' && products.length === 0);
 
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('all');
   const [countDate, setCountDate] = useState<string>(getTodayDateString());
@@ -192,8 +199,33 @@ export const StockCountView: React.FC = () => {
         </div>
       </div>
 
-      {/* Counting Table / Empty State */}
-      {lines.length === 0 ? (
+      {/* Counting Table / Loading / Empty State */}
+      {isInitialLoading ? (
+        <>
+          <DataTable
+            headers={[
+              { label: 'สินค้า / SKU' },
+              {
+                label: selectedWarehouse
+                  ? `ยอดในระบบ (${selectedWarehouse.code})`
+                  : 'ยอดรวมในระบบ',
+                align: 'right',
+              },
+              { label: 'ยอดนับจริง', align: 'right' },
+              { label: 'ผลต่าง (Variance)', align: 'right' },
+            ]}
+            loading
+            loadingMessage="กำลังโหลดรายการสำหรับตรวจนับ..."
+            skeletonRows={6}
+          />
+          <CardGridSkeleton
+            count={4}
+            columnsClass="grid-cols-1 gap-2.5"
+            mobileOnly
+            message="กำลังโหลดรายการสำหรับตรวจนับ..."
+          />
+        </>
+      ) : lines.length === 0 ? (
         selectedWarehouseId !== 'all' ? (
           <EmptyState
             variant="no-results"

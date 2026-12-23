@@ -8,6 +8,7 @@ import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDi
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
 import { FormLabel } from '@/components/ui/FormLabel';
+import { CardGridSkeleton } from '@/components/ui/LoadingState';
 import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
@@ -24,6 +25,9 @@ import type { CategoryColor, CategoryItem, WarehouseLocation } from '@/types/inv
 export const CategoriesView: React.FC = () => {
   const {
     activeInventory,
+    isInitialized,
+    authLoading,
+    syncStatus,
     categories,
     warehouses,
     warehouseStocks,
@@ -33,6 +37,10 @@ export const CategoriesView: React.FC = () => {
     saveWarehouse,
     deleteWarehouse,
   } = useInventory();
+  const isInitialLoading =
+    !isInitialized ||
+    authLoading ||
+    (syncStatus === 'syncing' && categories.length === 0 && warehouses.length === 0);
 
   // Category Modal State
   const [catModalOpen, setCatModalOpen] = useState(false);
@@ -174,7 +182,12 @@ export const CategoriesView: React.FC = () => {
           </RoleGuard>
         </div>
 
-        {categories.length === 0 ? (
+        {isInitialLoading ? (
+          <CardGridSkeleton
+            count={3}
+            message="กำลังโหลดหมวดหมู่สินค้า..."
+          />
+        ) : categories.length === 0 ? (
           <EmptyState
             variant="empty"
             title="ยังไม่มีหมวดหมู่สินค้าในคลังนี้"
@@ -271,7 +284,12 @@ export const CategoriesView: React.FC = () => {
           </RoleGuard>
         </div>
 
-        {warehouses.length === 0 ? (
+        {isInitialLoading ? (
+          <CardGridSkeleton
+            count={3}
+            message="กำลังโหลดจุดจัดเก็บ..."
+          />
+        ) : warehouses.length === 0 ? (
           <EmptyState
             variant="empty"
             title="ยังไม่มีจุดจัดเก็บสินค้าในคลังนี้"
