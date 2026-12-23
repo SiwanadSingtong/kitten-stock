@@ -1,10 +1,15 @@
 import { getTodayDateString } from '@/lib/format';
-import type { ProductItem, SupplierItem } from '@/types/inventory';
+import type {
+  ProductItem,
+  ProductWarehouseStock,
+  SupplierItem,
+  WarehouseLocation,
+} from '@/types/inventory';
 
 export const PRODUCT_EXCEL_DEFAULT_SHEET = 'รวมเช็คตามบริษัท';
 
 /**
- * Exact column names and ordering matching the user's reference Excel workbook.
+ * Exact column names and ordering matching the user's reference Excel workbook (Cols A-H).
  */
 export const PRODUCT_EXCEL_HEADERS = [
   'ปรับรอบ3',
@@ -17,7 +22,17 @@ export const PRODUCT_EXCEL_HEADERS = [
   'บริษัทจำหน่าย',
 ] as const;
 
-const PRODUCT_EXCEL_COLUMN_WIDTHS = [14, 8, 16, 44, 12, 22, 22, 38];
+/**
+ * Extended export & template headers (Cols A-H exact + I-K stock count & location).
+ */
+export const PRODUCT_EXCEL_EXPORT_HEADERS = [
+  ...PRODUCT_EXCEL_HEADERS,
+  'จุดจัดเก็บ',
+  'สต็อกเดิม',
+  'สต็อกนับใหม่',
+] as const;
+
+const PRODUCT_EXCEL_COLUMN_WIDTHS = [14, 8, 16, 44, 12, 22, 22, 38, 18, 13, 15];
 
 const EXCEL_ERROR_TOKENS = new Set([
   '#N/A',
@@ -36,6 +51,32 @@ const PACK_HEADER_ALIASES = new Set(['บรรจุ']);
 const BIN_HEADER_ALIASES = new Set(['สถานที่เก็บ', 'ช่องวาง', 'ตำแหน่งเก็บ']);
 const SUPPLIER_HEADER_ALIASES = new Set(['บริษัทจำหน่าย', 'ซัพพลายเออร์']);
 
+const STOCK_HEADER_ALIASES = [
+  'สต็อกนับใหม่',
+  'ยอดนับใหม่',
+  'สต็อกล่าสุด',
+  'จำนวนนับใหม่',
+  'จำนวนคงเหลือ',
+  'คงเหลือ',
+  'จำนวน',
+  'สต็อก',
+  'stock',
+  'qty',
+  'counted',
+  'count',
+];
+
+// Note: deliberately excludes "สถานที่เก็บ" (mapped to binLocation / shelf)
+const WAREHOUSE_HEADER_ALIASES = [
+  'จุดจัดเก็บ',
+  'คลังย่อย',
+  'โซนสต็อก',
+  'ประเภทสต็อก',
+  'คลัง',
+  'warehouse',
+  'zone',
+];
+
 const PACK_SIZE_LINE_RE = /^บรรจุ\s*:\s*(.+)$/i;
 const SUPPLIER_CODE_PREFIX_RE = /^[A-Za-z0-9-]+:\s*/;
 
@@ -48,6 +89,37 @@ export const MAX_NOTES_LENGTH = 1000;
 export interface ProductExcelNewSupplier {
   tempKey: string;
   name: string;
+}
+
+export interface ProductExcelNewWarehouse {
+  tempKey: string;
+  name: string;
+  code: string;
+}
+
+export interface ProductExcelHeaderOption {
+  index: number;
+  colLetter: string;
+  label: string;
+}
+
+export interface ProductExcelSheetInspection {
+  headerRowIndex: number;
+  headers: ProductExcelHeaderOption[];
+  defaultStockColIndex: number | null;
+  defaultWarehouseColIndex: number | null;
+}
+
+export interface ProductExcelStockPreview {
+  warehouseKey: string;
+  warehouseLabel: string;
+  warehouseId?: string;
+  warehouseTempKey?: string;
+  isNewWarehouse: boolean;
+  previousQty?: number;
+  newQty: number;
+  delta?: number;
+  sourceRows: number[];
 }
 
 export interface ProductExcelRowError {
@@ -74,6 +146,7 @@ export interface ProductExcelPreviewItem {
   isNewSupplier: boolean;
   changedFields: string[];
   existingProductId?: string;
+  stockUpdates: ProductExcelStockPreview[];
   createPayload?: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'>;
   updatePatch?: Partial<
     Pick<ProductItem, 'name' | 'unit' | 'binLocation' | 'supplierId' | 'notes'>
@@ -86,10 +159,12 @@ export interface ProductExcelSummary {
   createCount: number;
   updateCount: number;
   unchangedCount: number;
+  stockUpdateCount: number;
   duplicateMergedCount: number;
   skippedBlankCount: number;
   errorCount: number;
   newSuppliersCount: number;
+  newWarehousesCount: number;
 }
 
 export type ProductExcelParseResult =
@@ -101,6 +176,7 @@ export type ProductExcelParseResult =
       ok: true;
       items: ProductExcelPreviewItem[];
       newSuppliers: ProductExcelNewSupplier[];
+      newWarehouses: ProductExcelNewWarehouse[];
       errors: ProductExcelRowError[];
       summary: ProductExcelSummary;
     };
@@ -108,13 +184,33 @@ export type ProductExcelParseResult =
 export interface ProductExcelParseContext {
   existingProducts: ProductItem[];
   existingSuppliers: SupplierItem[];
+  existingWarehouses?: WarehouseLocation[];
+  existingWarehouseStocks?: ProductWarehouseStock[];
   defaultWarehouseId?: string;
+  targetWarehouseId?: string;
+  stockColIndex?: number | null;
+  warehouseColIndex?: number | null;
   autoCreateSuppliers: boolean;
+  autoCreateWarehouses?: boolean;
 }
 
 export interface ProductExcelParsedSheet {
   name: string;
   rows: unknown[][];
+}
+
+// ---------------------------------------------------------------------------
+// Column Letter helper
+// ---------------------------------------------------------------------------
+
+export function columnIndexToLetter(index: number): string {
+  let n = index;
+  let result = '';
+  while (n >= 0) {
+    result = String.fromCharCode((n % 26) + 65) + result;
+    n = Math.floor(n / 26) - 1;
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +258,7 @@ export function mergePackSizeIntoNotes(
 }
 
 // ---------------------------------------------------------------------------
-// Cell Sanitization helpers
+// Cell Sanitization & Counted Stock helpers
 // ---------------------------------------------------------------------------
 
 export function cellToCleanString(val: unknown): string {
@@ -217,8 +313,42 @@ export function cleanOptionalText(val: unknown): string {
   return str;
 }
 
+/**
+ * Parses a counted stock cell.
+ * IMPORTANT: 0 / "0" IS a valid zero count (out of stock), unlike optional text fields.
+ */
+export function parseCountedStock(val: unknown): {
+  present: boolean;
+  value?: number;
+  error?: string;
+} {
+  if (val === null || val === undefined) return { present: false };
+
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return { present: false };
+    if (val < 0) {
+      return { present: true, error: 'จำนวนสต็อกต้องไม่ติดลบ' };
+    }
+    return { present: true, value: Math.round(val) };
+  }
+
+  const cleaned = cellToCleanString(val);
+  if (!cleaned || cleaned === '-') return { present: false };
+
+  const numericStr = cleaned.replace(/,/g, '');
+  if (!/^-?\d+(\.\d+)?$/.test(numericStr)) {
+    return { present: true, error: `ค่าสต็อก "${cleaned}" ไม่ใช่ตัวเลขที่ถูกต้อง` };
+  }
+
+  const num = Number(numericStr);
+  if (!Number.isFinite(num) || num < 0) {
+    return { present: true, error: 'จำนวนสต็อกต้องเป็นตัวเลขจำนวนเต็มตั้งแต่ 0 ขึ้นไป' };
+  }
+  return { present: true, value: Math.round(num) };
+}
+
 // ---------------------------------------------------------------------------
-// Supplier Matching helpers
+// Supplier & Warehouse Matching helpers
 // ---------------------------------------------------------------------------
 
 export function normalizeSupplierKey(name: string): string {
@@ -227,6 +357,22 @@ export function normalizeSupplierKey(name: string): string {
 
 export function stripSupplierCodePrefix(name: string): string {
   return name.replace(SUPPLIER_CODE_PREFIX_RE, '').replace(/\s+/g, ' ').trim();
+}
+
+export function normalizeWarehouseKey(name: string): string {
+  return name.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+export function generateWarehouseCode(name: string, index: number): string {
+  const clean = name.trim();
+  if (clean.includes('หน้าร้าน')) return 'FRONT';
+  if (clean.includes('หลังร้าน')) return 'BACK';
+  const ascii = clean
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 6);
+  if (ascii.length >= 2) return ascii;
+  return `WH-${String(index + 1).padStart(2, '0')}`;
 }
 
 interface ColumnMap {
@@ -270,6 +416,57 @@ function detectColumns(rawRows: unknown[][]): ColumnMap | null {
   return null;
 }
 
+/**
+ * Inspects a sheet's header row and auto-detects optional counted stock & warehouse columns.
+ */
+export function inspectProductExcelSheet(rawRows: unknown[][]): ProductExcelSheetInspection | null {
+  const colMap = detectColumns(rawRows);
+  if (!colMap) return null;
+
+  const headerRow = Array.isArray(rawRows[colMap.headerRowIndex])
+    ? rawRows[colMap.headerRowIndex]
+    : [];
+
+  const headers: ProductExcelHeaderOption[] = [];
+  let defaultStockColIndex: number | null = null;
+  let defaultWarehouseColIndex: number | null = null;
+
+  for (let c = 0; c < headerRow.length; c++) {
+    const label = cellToCleanString(headerRow[c]);
+    if (!label) continue;
+    headers.push({
+      index: c,
+      colLetter: columnIndexToLetter(c),
+      label,
+    });
+  }
+
+  // Exact/priority match for counted stock column
+  for (const alias of STOCK_HEADER_ALIASES) {
+    const found = headers.find((h) => h.label.toLowerCase() === alias);
+    if (found) {
+      defaultStockColIndex = found.index;
+      break;
+    }
+  }
+
+  // Exact/priority match for warehouse/location column (excluding binLocation "สถานที่เก็บ")
+  for (const alias of WAREHOUSE_HEADER_ALIASES) {
+    const found = headers.find((h) => h.label.toLowerCase() === alias);
+    if (found) {
+      defaultWarehouseColIndex = found.index;
+      break;
+    }
+  }
+
+  return {
+    headerRowIndex: colMap.headerRowIndex,
+    headers,
+    defaultStockColIndex,
+    defaultWarehouseColIndex,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Pure Core Parser (Node & Browser safe)
 // ---------------------------------------------------------------------------
@@ -282,6 +479,17 @@ interface DeduplicatedRow {
   binLocation: string;
   supplierName: string;
   rowNumber: number;
+  sourceRows: number[];
+}
+
+interface PendingStockEntry {
+  sku: string;
+  warehouseKey: string;
+  warehouseLabel: string;
+  warehouseId?: string;
+  warehouseTempKey?: string;
+  isNewWarehouse: boolean;
+  countedQty: number;
   sourceRows: number[];
 }
 
@@ -305,8 +513,90 @@ export function parseProductExcelRows(
     };
   }
 
+  const stockColIndex =
+    typeof context.stockColIndex === 'number' && context.stockColIndex >= 0
+      ? context.stockColIndex
+      : null;
+  const warehouseColIndex =
+    typeof context.warehouseColIndex === 'number' && context.warehouseColIndex >= 0
+      ? context.warehouseColIndex
+      : null;
+  const existingWarehouses = context.existingWarehouses || [];
+  const existingWarehouseStocks = context.existingWarehouseStocks || [];
+  const autoCreateWarehouses = Boolean(context.autoCreateWarehouses);
+
+  const warehouseById = new Map(existingWarehouses.map((w) => [w.id, w]));
+  const warehouseByKey = new Map<string, WarehouseLocation>();
+  for (const wh of existingWarehouses) {
+    warehouseByKey.set(normalizeWarehouseKey(wh.name), wh);
+    warehouseByKey.set(normalizeWarehouseKey(wh.code), wh);
+  }
+
+  const newWarehousesMap = new Map<string, ProductExcelNewWarehouse>();
+  const resolveWarehouseForRow = (
+    rawWarehouseName: string
+  ): {
+    warehouseKey: string;
+    warehouseLabel: string;
+    warehouseId?: string;
+    warehouseTempKey?: string;
+    isNewWarehouse: boolean;
+  } => {
+    if (rawWarehouseName) {
+      const key = normalizeWarehouseKey(rawWarehouseName);
+      const matched = warehouseByKey.get(key);
+      if (matched) {
+        return {
+          warehouseKey: `id:${matched.id}`,
+          warehouseLabel: matched.name,
+          warehouseId: matched.id,
+          isNewWarehouse: false,
+        };
+      }
+      if (autoCreateWarehouses) {
+        let created = newWarehousesMap.get(key);
+        if (!created) {
+          created = {
+            tempKey: key,
+            name: rawWarehouseName,
+            code: generateWarehouseCode(
+              rawWarehouseName,
+              existingWarehouses.length + newWarehousesMap.size
+            ),
+          };
+          newWarehousesMap.set(key, created);
+        }
+        return {
+          warehouseKey: `new:${key}`,
+          warehouseLabel: created.name,
+          warehouseTempKey: key,
+          isNewWarehouse: true,
+        };
+      }
+    }
+
+    if (context.targetWarehouseId) {
+      const targetWh = warehouseById.get(context.targetWarehouseId);
+      if (targetWh) {
+        return {
+          warehouseKey: `id:${targetWh.id}`,
+          warehouseLabel: targetWh.name,
+          warehouseId: targetWh.id,
+          isNewWarehouse: false,
+        };
+      }
+    }
+
+    return {
+      warehouseKey: '__total__',
+      warehouseLabel: 'สต็อกรวม',
+      isNewWarehouse: false,
+    };
+  };
+
   const errors: ProductExcelRowError[] = [];
   const dedupedMap = new Map<string, DeduplicatedRow>();
+  const stockEntriesBySku = new Map<string, Map<string, PendingStockEntry>>();
   let totalDataRows = 0;
   let skippedBlankCount = 0;
   let duplicateMergedCount = 0;
@@ -322,6 +612,8 @@ export function parseProductExcelRows(
     const binLocation = colMap.binLocation !== -1 ? cleanOptionalText(row[colMap.binLocation]) : '';
     const supplierName =
       colMap.supplierName !== -1 ? cleanOptionalText(row[colMap.supplierName]) : '';
+    const rawWarehouseName =
+      warehouseColIndex !== null ? cleanOptionalText(row[warehouseColIndex]) : '';
 
     if (!rawSku && !rawName) {
       skippedBlankCount++;
@@ -372,6 +664,20 @@ export function parseProductExcelRows(
       continue;
     }
 
+    let parsedStock: { present: boolean; value?: number; error?: string } = { present: false };
+    if (stockColIndex !== null) {
+      parsedStock = parseCountedStock(row[stockColIndex]);
+      if (parsedStock.error) {
+        errors.push({
+          rowNumber,
+          sku,
+          name: rawName,
+          message: parsedStock.error,
+        });
+        continue;
+      }
+    }
+
     const safeUnit = unit.length > MAX_UNIT_LENGTH ? unit.slice(0, MAX_UNIT_LENGTH) : unit;
     const safeBin =
       binLocation.length > MAX_BIN_LENGTH ? binLocation.slice(0, MAX_BIN_LENGTH) : binLocation;
@@ -380,7 +686,6 @@ export function parseProductExcelRows(
     if (existingDup) {
       duplicateMergedCount++;
       existingDup.sourceRows.push(rowNumber);
-      // Merge non-empty values (prefer latest non-empty value)
       if (rawName) existingDup.name = rawName;
       if (safeUnit) existingDup.unit = safeUnit;
       if (packSize) existingDup.packSize = packSize;
@@ -398,13 +703,60 @@ export function parseProductExcelRows(
         sourceRows: [rowNumber],
       });
     }
+
+    if (stockColIndex !== null && parsedStock.present && parsedStock.value !== undefined) {
+      const whResolved = resolveWarehouseForRow(rawWarehouseName);
+      let skuStockMap = stockEntriesBySku.get(sku);
+      if (!skuStockMap) {
+        skuStockMap = new Map();
+        stockEntriesBySku.set(sku, skuStockMap);
+      }
+      const prevEntry = skuStockMap.get(whResolved.warehouseKey);
+      if (prevEntry) {
+        prevEntry.countedQty = parsedStock.value;
+        prevEntry.sourceRows.push(rowNumber);
+      } else {
+        skuStockMap.set(whResolved.warehouseKey, {
+          sku,
+          warehouseKey: whResolved.warehouseKey,
+          warehouseLabel: whResolved.warehouseLabel,
+          warehouseId: whResolved.warehouseId,
+          warehouseTempKey: whResolved.warehouseTempKey,
+          isNewWarehouse: whResolved.isNewWarehouse,
+          countedQty: parsedStock.value,
+          sourceRows: [rowNumber],
+        });
+      }
+    }
   }
 
-  // Build fast lookup maps for existing products and suppliers
+  // Build fast lookup maps for existing products, warehouse stocks, and suppliers
   const existingProductBySku = new Map<string, ProductItem>();
   for (const prod of context.existingProducts) {
     existingProductBySku.set(prod.sku.trim().toUpperCase(), prod);
   }
+
+  const pwsByProduct = new Map<string, ProductWarehouseStock[]>();
+  for (const row of existingWarehouseStocks) {
+    const list = pwsByProduct.get(row.productId);
+    if (list) list.push(row);
+    else pwsByProduct.set(row.productId, [row]);
+  }
+
+  const getExistingWarehouseQty = (
+    product: ProductItem | undefined,
+    warehouseId?: string
+  ): number => {
+    if (!product) return 0;
+    if (!warehouseId) return product.stockQty;
+    const rows = pwsByProduct.get(product.id) || [];
+    const direct = rows.find((r) => r.warehouseId === warehouseId);
+    if (direct) return direct.stockQty;
+    if (rows.length === 0 && product.warehouseId === warehouseId) {
+      return product.stockQty;
+    }
+    return 0;
+  };
 
   const supplierByExactKey = new Map<string, SupplierItem>();
   const supplierByStrippedKey = new Map<string, SupplierItem>();
@@ -446,16 +798,54 @@ export function parseProductExcelRows(
   let createCount = 0;
   let updateCount = 0;
   let unchangedCount = 0;
+  let stockUpdateCount = 0;
 
   for (const row of dedupedMap.values()) {
     const existing = existingProductBySku.get(row.sku);
     const supResolved = resolveSupplier(row.supplierName);
+    const pendingStocks = Array.from(stockEntriesBySku.get(row.sku)?.values() || []);
+
+    const stockUpdates: ProductExcelStockPreview[] = pendingStocks.map((entry) => {
+      if (!existing) {
+        return {
+          warehouseKey: entry.warehouseKey,
+          warehouseLabel: entry.warehouseLabel,
+          warehouseId: entry.warehouseId,
+          warehouseTempKey: entry.warehouseTempKey,
+          isNewWarehouse: entry.isNewWarehouse,
+          previousQty: undefined,
+          newQty: entry.countedQty,
+          delta: undefined,
+          sourceRows: entry.sourceRows,
+        };
+      }
+      const prevQty = getExistingWarehouseQty(existing, entry.warehouseId);
+      return {
+        warehouseKey: entry.warehouseKey,
+        warehouseLabel: entry.warehouseLabel,
+        warehouseId: entry.warehouseId,
+        warehouseTempKey: entry.warehouseTempKey,
+        isNewWarehouse: entry.isNewWarehouse,
+        previousQty: prevQty,
+        newQty: entry.countedQty,
+        delta: entry.countedQty - prevQty,
+        sourceRows: entry.sourceRows,
+      };
+    });
+
+    stockUpdateCount += stockUpdates.length;
 
     if (!existing) {
       createCount++;
       const nextUnit = row.unit || 'ชิ้น';
       const nextBin = row.binLocation || undefined;
       const nextNotes = mergePackSizeIntoNotes(undefined, row.packSize);
+      const initialTotalStock = stockUpdates.reduce((sum, s) => sum + s.newQty, 0);
+      const firstWarehouseId =
+        stockUpdates.find((s) => s.warehouseId)?.warehouseId ||
+        context.targetWarehouseId ||
+        context.defaultWarehouseId ||
+        undefined;
 
       items.push({
         action: 'create',
@@ -471,15 +861,16 @@ export function parseProductExcelRows(
         supplierTempKey: supResolved.supplierTempKey,
         isNewSupplier: supResolved.isNewSupplier,
         changedFields: [],
+        stockUpdates,
         createPayload: {
           sku: row.sku,
           name: row.name,
           unit: nextUnit,
           costPrice: 0,
           sellingPrice: 0,
-          stockQty: 0,
+          stockQty: stockUpdates.length > 0 ? initialTotalStock : 0,
           minStock: 0,
-          warehouseId: context.defaultWarehouseId || undefined,
+          warehouseId: firstWarehouseId,
           binLocation: nextBin,
           supplierId: supResolved.supplierId,
           status: 'active',
@@ -489,7 +880,8 @@ export function parseProductExcelRows(
       continue;
     }
 
-    // Existing product: NEVER overwrite stockQty, prices, minStock, category, warehouse, barcode, status
+    // Existing product: update catalog fields without overwriting blanks,
+    // and never touch costPrice, sellingPrice, minStock, category, barcode, imageUrl, status.
     const changedFields: string[] = [];
     const nextName = row.name;
     const nextUnit = row.unit || existing.unit;
@@ -513,16 +905,22 @@ export function parseProductExcelRows(
       }
     }
 
-    if (nextName !== existing.name) changedFields.push('ชื่อสินค้า');
-    if (nextUnit !== existing.unit) changedFields.push('หน่วยนับ');
+    const catalogChangedFields: string[] = [];
+    if (nextName !== existing.name) catalogChangedFields.push('ชื่อสินค้า');
+    if (nextUnit !== existing.unit) catalogChangedFields.push('หน่วยนับ');
     if ((nextBinLocation || '') !== (existing.binLocation || '')) {
-      changedFields.push('สถานที่เก็บ');
+      catalogChangedFields.push('สถานที่เก็บ');
     }
     if ((nextNotes || '') !== (existing.notes || '')) {
-      changedFields.push('บรรจุ');
+      catalogChangedFields.push('บรรจุ');
     }
     if (supplierChanged) {
-      changedFields.push('ซัพพลายเออร์');
+      catalogChangedFields.push('ซัพพลายเออร์');
+    }
+
+    changedFields.push(...catalogChangedFields);
+    if (stockUpdates.length > 0) {
+      changedFields.push('สต็อกนับใหม่');
     }
 
     if (changedFields.length === 0) {
@@ -541,6 +939,7 @@ export function parseProductExcelRows(
         isNewSupplier: false,
         changedFields: [],
         existingProductId: existing.id,
+        stockUpdates: [],
       });
     } else {
       updateCount++;
@@ -559,13 +958,17 @@ export function parseProductExcelRows(
         isNewSupplier: Boolean(nextSupplierTempKey),
         changedFields,
         existingProductId: existing.id,
-        updatePatch: {
-          name: nextName,
-          unit: nextUnit,
-          binLocation: nextBinLocation,
-          supplierId: nextSupplierId,
-          notes: nextNotes,
-        },
+        stockUpdates,
+        updatePatch:
+          catalogChangedFields.length > 0
+            ? {
+                name: nextName,
+                unit: nextUnit,
+                binLocation: nextBinLocation,
+                supplierId: nextSupplierId,
+                notes: nextNotes,
+              }
+            : {},
       });
     }
   }
@@ -574,6 +977,7 @@ export function parseProductExcelRows(
     ok: true,
     items,
     newSuppliers: Array.from(newSuppliersMap.values()),
+    newWarehouses: Array.from(newWarehousesMap.values()),
     errors,
     summary: {
       totalDataRows,
@@ -581,10 +985,12 @@ export function parseProductExcelRows(
       createCount,
       updateCount,
       unchangedCount,
+      stockUpdateCount,
       duplicateMergedCount,
       skippedBlankCount,
       errorCount: errors.length,
       newSuppliersCount: newSuppliersMap.size,
+      newWarehousesCount: newWarehousesMap.size,
     },
   };
 }
@@ -609,8 +1015,8 @@ export async function readProductExcelWorkbook(
   return { sheets, defaultSheetName };
 }
 
-function buildHeaderRow() {
-  return PRODUCT_EXCEL_HEADERS.map((label) => ({
+function buildHeaderRow(headers: readonly string[]) {
+  return headers.map((label) => ({
     value: label,
     fontWeight: 'bold' as const,
     backgroundColor: '#F3F4F6',
@@ -620,26 +1026,116 @@ function buildHeaderRow() {
   }));
 }
 
-export async function exportProductsToExcel(
+export interface ExportProductsExcelOptions {
+  warehouses?: WarehouseLocation[];
+  warehouseStocks?: ProductWarehouseStock[];
+  filterWarehouseId?: string;
+  filename?: string;
+}
+
+export function buildExportProductRows(
   products: ProductItem[],
   suppliers: SupplierItem[],
-  filename = `kitten-stock-products-${getTodayDateString()}.xlsx`
-): Promise<void> {
-  const { default: writeXlsxFile } = await import('write-excel-file/browser');
+  options: ExportProductsExcelOptions = {}
+) {
   const supplierMap = new Map(suppliers.map((s) => [s.id, s.name]));
+  const whMap = new Map((options.warehouses || []).map((w) => [w.id, w.name]));
+  const pwsByProduct = new Map<string, ProductWarehouseStock[]>();
+  for (const row of options.warehouseStocks || []) {
+    const list = pwsByProduct.get(row.productId);
+    if (list) list.push(row);
+    else pwsByProduct.set(row.productId, [row]);
+  }
 
-  const rows = [
-    buildHeaderRow(),
-    ...products.map((p, idx) => [
+  const filterWh =
+    options.filterWarehouseId && options.filterWarehouseId !== 'all'
+      ? options.filterWarehouseId
+      : undefined;
+
+  const dataRows: Array<Array<string | number>> = [];
+  let seq = 1;
+
+  for (const p of products) {
+    const packSize = extractPackSizeFromNotes(p.notes);
+    const supName = supplierMap.get(p.supplierId || '') || '';
+
+    if (filterWh) {
+      const wsRows = pwsByProduct.get(p.id) || [];
+      const row = wsRows.find((r) => r.warehouseId === filterWh);
+      const currentQty = row
+        ? row.stockQty
+        : p.warehouseId === filterWh
+        ? p.stockQty
+        : 0;
+      const prevQty = row?.previousStockQty;
+      dataRows.push([
+        '',
+        seq++,
+        p.sku,
+        p.name,
+        p.unit,
+        packSize,
+        p.binLocation || '',
+        supName,
+        whMap.get(filterWh) || '',
+        prevQty !== undefined ? prevQty : '',
+        currentQty,
+      ]);
+      continue;
+    }
+
+    const wsRows = (pwsByProduct.get(p.id) || []).filter((r) => whMap.has(r.warehouseId));
+    if (wsRows.length > 1) {
+      for (const r of wsRows) {
+        dataRows.push([
+          '',
+          seq++,
+          p.sku,
+          p.name,
+          p.unit,
+          packSize,
+          r.binLocation || p.binLocation || '',
+          supName,
+          whMap.get(r.warehouseId) || '',
+          r.previousStockQty !== undefined ? r.previousStockQty : '',
+          r.stockQty,
+        ]);
+      }
+      continue;
+    }
+
+    const single = wsRows[0];
+    const whId = single?.warehouseId || p.warehouseId || '';
+    const prevQty = single?.previousStockQty ?? p.previousStockQty;
+    const currentQty = single ? single.stockQty : p.stockQty;
+    dataRows.push([
       '',
-      idx + 1,
+      seq++,
       p.sku,
       p.name,
       p.unit,
-      extractPackSizeFromNotes(p.notes),
+      packSize,
       p.binLocation || '',
-      supplierMap.get(p.supplierId || '') || '',
-    ]),
+      supName,
+      whMap.get(whId) || '',
+      prevQty !== undefined ? prevQty : '',
+      currentQty,
+    ]);
+  }
+
+  return dataRows;
+}
+
+export async function exportProductsToExcel(
+  products: ProductItem[],
+  suppliers: SupplierItem[],
+  options: ExportProductsExcelOptions = {}
+): Promise<void> {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
+  const filename = options.filename || `kitten-stock-products-${getTodayDateString()}.xlsx`;
+  const rows = [
+    buildHeaderRow(PRODUCT_EXCEL_EXPORT_HEADERS),
+    ...buildExportProductRows(products, suppliers, options),
   ];
 
   await writeXlsxFile(rows, {
@@ -653,7 +1149,7 @@ export async function downloadProductExcelTemplate(): Promise<void> {
   const { default: writeXlsxFile } = await import('write-excel-file/browser');
 
   const rows = [
-    buildHeaderRow(),
+    buildHeaderRow(PRODUCT_EXCEL_EXPORT_HEADERS),
     [
       '',
       1,
@@ -663,16 +1159,22 @@ export async function downloadProductExcelTemplate(): Promise<void> {
       '20x900 กรัม',
       'เชลล์1/1',
       'SPR-89: บริษัท ซาโกร(ประเทศไทย)จำกัด (ยา)',
+      'หน้าร้าน',
+      5,
+      10,
     ],
     [
       '',
       2,
-      'P-1228',
-      'ไลก้าร์-เอกซ์ 1 กก. (เม็ด)',
-      'ถุง',
-      '20x1 กก.',
-      'เชลล์1/1',
-      'SPR-1: บริษัท ออสก้าร์ อะโกร จำกัด',
+      'P-823',
+      'มายซีน 900 กรัม.(WG)',
+      'ชิ้น',
+      '20x900 กรัม',
+      'โกดังหลัง',
+      'SPR-89: บริษัท ซาโกร(ประเทศไทย)จำกัด (ยา)',
+      'หลังร้าน',
+      0,
+      20,
     ],
   ];
 

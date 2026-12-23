@@ -7,6 +7,8 @@ import {
   Download,
   FileSpreadsheet,
   Loader2,
+  MapPin,
+  Plus,
   RefreshCw,
   Upload,
 } from 'lucide-react';
@@ -14,13 +16,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { useInventory, type BulkImportProgress } from '@/context/InventoryContext';
+import {
+  useInventory,
+  type BulkImportProgress,
+  type BulkImportStockUpdateInput,
+} from '@/context/InventoryContext';
 import { formatNumber } from '@/lib/format';
 import { canPerformAction } from '@/lib/permissions';
 import {
   downloadProductExcelTemplate,
+  inspectProductExcelSheet,
   parseProductExcelRows,
-  PRODUCT_EXCEL_HEADERS,
+  PRODUCT_EXCEL_EXPORT_HEADERS,
   readProductExcelWorkbook,
   type ProductExcelParsedSheet,
   type ProductExcelPreviewItem,
@@ -45,17 +52,25 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
     products,
     suppliers,
     warehouses,
+    warehouseStocks,
+    saveWarehouse,
     bulkImportProducts,
     showToast,
   } = useInventory();
 
   const canManageSuppliers = canPerformAction(currentMembership, 'manage_suppliers');
+  const canManageCategories = canPerformAction(currentMembership, 'manage_categories');
+  const canStockAdjust = canPerformAction(currentMembership, 'stock_adjust');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [fileName, setFileName] = useState('');
   const [sheets, setSheets] = useState<ProductExcelParsedSheet[]>([]);
   const [activeSheetName, setActiveSheetName] = useState('');
+  const [stockColIndex, setStockColIndex] = useState<number | null>(null);
+  const [warehouseColIndex, setWarehouseColIndex] = useState<number | null>(null);
+  const [targetWarehouseId, setTargetWarehouseId] = useState<string>('');
   const [autoCreateSuppliers, setAutoCreateSuppliers] = useState(canManageSuppliers);
+  const [autoCreateWarehouses, setAutoCreateWarehouses] = useState(canManageCategories);
   const [parsing, setParsing] = useState(false);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [fileError, setFileError] = useState('');
@@ -66,17 +81,29 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState<BulkImportProgress | null>(null);
 
-  // Sync default auto-create toggle with permission when modal opens
+  const defaultWarehouseId = useMemo(
+    () => warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || '',
+    [warehouses]
+  );
+
+  // Sync default toggles when modal opens
   useEffect(() => {
     if (open) {
       setAutoCreateSuppliers(canManageSuppliers);
+      setAutoCreateWarehouses(canManageCategories);
+      if (!targetWarehouseId && defaultWarehouseId) {
+        setTargetWarehouseId(defaultWarehouseId);
+      }
     }
-  }, [open, canManageSuppliers]);
+  }, [open, canManageSuppliers, canManageCategories, defaultWarehouseId, targetWarehouseId]);
 
   const resetState = useCallback(() => {
     setFileName('');
     setSheets([]);
     setActiveSheetName('');
+    setStockColIndex(null);
+    setWarehouseColIndex(null);
+    setTargetWarehouseId(defaultWarehouseId);
     setFileError('');
     setParsing(false);
     setIsDragging(false);
@@ -87,7 +114,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  }, []);
+  }, [defaultWarehouseId]);
 
   const handleClose = () => {
     if (importing) return;
@@ -95,60 +122,114 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
     onClose();
   };
 
-  const defaultWarehouseId = useMemo(
-    () => warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id,
-    [warehouses]
-  );
-
   const activeSheet = useMemo(
     () => sheets.find((s) => s.name === activeSheetName) || sheets[0] || null,
     [sheets, activeSheetName]
   );
+
+  const sheetInspection = useMemo(
+    () => (activeSheet ? inspectProductExcelSheet(activeSheet.rows) : null),
+    [activeSheet]
+  );
+
+  const applySheetDefaults = useCallback(
+    (sheet: ProductExcelParsedSheet) => {
+      const inspected = inspectProductExcelSheet(sheet.rows);
+      setStockColIndex(canStockAdjust ? (inspected?.defaultStockColIndex ?? null) : null);
+      setWarehouseColIndex(inspected?.defaultWarehouseColIndex ?? null);
+      setTargetWarehouseId((prev) => prev || defaultWarehouseId);
+    },
+    [canStockAdjust, defaultWarehouseId]
+  );
+
+  const hasFrontWarehouse = useMemo(
+    () => warehouses.some((w) => w.name.includes('หน้าร้าน')),
+    [warehouses]
+  );
+  const hasBackWarehouse = useMemo(
+    () => warehouses.some((w) => w.name.includes('หลังร้าน')),
+    [warehouses]
+  );
+
+  const handleQuickCreateWarehouse = (name: string, code: string) => {
+    if (!canManageCategories || importing) return;
+    const newId = saveWarehouse({ name, code });
+    if (newId) {
+      setTargetWarehouseId(newId);
+    }
+  };
 
   const parseResult = useMemo(() => {
     if (!activeSheet) return null;
     return parseProductExcelRows(activeSheet.rows, {
       existingProducts: products,
       existingSuppliers: suppliers,
-      defaultWarehouseId,
+      existingWarehouses: warehouses,
+      existingWarehouseStocks: warehouseStocks,
+      defaultWarehouseId: defaultWarehouseId || undefined,
+      targetWarehouseId: targetWarehouseId || undefined,
+      stockColIndex: canStockAdjust ? stockColIndex : null,
+      warehouseColIndex: canStockAdjust && stockColIndex !== null ? warehouseColIndex : null,
       autoCreateSuppliers: canManageSuppliers && autoCreateSuppliers,
+      autoCreateWarehouses: canManageCategories && autoCreateWarehouses,
     });
-  }, [activeSheet, products, suppliers, defaultWarehouseId, canManageSuppliers, autoCreateSuppliers]);
+  }, [
+    activeSheet,
+    products,
+    suppliers,
+    warehouses,
+    warehouseStocks,
+    defaultWarehouseId,
+    targetWarehouseId,
+    canStockAdjust,
+    stockColIndex,
+    warehouseColIndex,
+    canManageSuppliers,
+    autoCreateSuppliers,
+    canManageCategories,
+    autoCreateWarehouses,
+  ]);
 
-  const processFile = useCallback(async (file: File) => {
-    setFileError('');
-    const lower = file.name.toLowerCase();
-    if (!lower.endsWith('.xlsx')) {
-      setFileError('รองรับเฉพาะไฟล์ Excel นามสกุล .xlsx เท่านั้น');
-      return;
-    }
-
-    setParsing(true);
-    try {
-      const workbook = await readProductExcelWorkbook(file);
-      if (workbook.sheets.length === 0) {
-        setFileError('ไม่พบชีตข้อมูลในไฟล์ Excel');
-        setSheets([]);
-        setFileName('');
+  const processFile = useCallback(
+    async (file: File) => {
+      setFileError('');
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith('.xlsx')) {
+        setFileError('รองรับเฉพาะไฟล์ Excel นามสกุล .xlsx เท่านั้น');
         return;
       }
-      setFileName(file.name);
-      setSheets(workbook.sheets);
-      setActiveSheetName(workbook.defaultSheetName);
-      setFilterTab('all');
-      setPreviewPage(1);
-    } catch (err) {
-      setFileError(
-        err instanceof Error
-          ? `ไม่สามารถอ่านไฟล์ Excel ได้: ${err.message}`
-          : 'ไม่สามารถอ่านไฟล์ Excel ได้ กรุณาตรวจสอบไฟล์อีกครั้ง'
-      );
-      setSheets([]);
-      setFileName('');
-    } finally {
-      setParsing(false);
-    }
-  }, []);
+
+      setParsing(true);
+      try {
+        const workbook = await readProductExcelWorkbook(file);
+        if (workbook.sheets.length === 0) {
+          setFileError('ไม่พบชีตข้อมูลในไฟล์ Excel');
+          setSheets([]);
+          setFileName('');
+          return;
+        }
+        const initialSheet =
+          workbook.sheets.find((s) => s.name === workbook.defaultSheetName) || workbook.sheets[0];
+        setFileName(file.name);
+        setSheets(workbook.sheets);
+        setActiveSheetName(workbook.defaultSheetName);
+        if (initialSheet) applySheetDefaults(initialSheet);
+        setFilterTab('all');
+        setPreviewPage(1);
+      } catch (err) {
+        setFileError(
+          err instanceof Error
+            ? `ไม่สามารถอ่านไฟล์ Excel ได้: ${err.message}`
+            : 'ไม่สามารถอ่านไฟล์ Excel ได้ กรุณาตรวจสอบไฟล์อีกครั้ง'
+        );
+        setSheets([]);
+        setFileName('');
+      } finally {
+        setParsing(false);
+      }
+    },
+    [applySheetDefaults]
+  );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -174,7 +255,9 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
       showToast('ดาวน์โหลดไฟล์ตัวอย่าง Excel แล้ว');
     } catch (err) {
       showToast(
-        err instanceof Error ? `ดาวน์โหลดไฟล์ตัวอย่างไม่สำเร็จ: ${err.message}` : 'ดาวน์โหลดไฟล์ตัวอย่างไม่สำเร็จ',
+        err instanceof Error
+          ? `ดาวน์โหลดไฟล์ตัวอย่างไม่สำเร็จ: ${err.message}`
+          : 'ดาวน์โหลดไฟล์ตัวอย่างไม่สำเร็จ',
         'error'
       );
     } finally {
@@ -186,8 +269,12 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
     if (!parseResult || !parseResult.ok || importing) return;
 
     const toCreate = parseResult.items
-      .filter((item): item is ProductExcelPreviewItem & { createPayload: NonNullable<ProductExcelPreviewItem['createPayload']> } =>
-        item.action === 'create' && Boolean(item.createPayload)
+      .filter(
+        (
+          item
+        ): item is ProductExcelPreviewItem & {
+          createPayload: NonNullable<ProductExcelPreviewItem['createPayload']>;
+        } => item.action === 'create' && Boolean(item.createPayload)
       )
       .map((item) => ({
         payload: item.createPayload,
@@ -195,8 +282,13 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
       }));
 
     const toUpdate = parseResult.items
-      .filter((item): item is ProductExcelPreviewItem & { existingProductId: string; updatePatch: NonNullable<ProductExcelPreviewItem['updatePatch']> } =>
-        item.action === 'update' && Boolean(item.existingProductId) && Boolean(item.updatePatch)
+      .filter(
+        (
+          item
+        ): item is ProductExcelPreviewItem & {
+          existingProductId: string;
+          updatePatch: NonNullable<ProductExcelPreviewItem['updatePatch']>;
+        } => item.action === 'update' && Boolean(item.existingProductId) && Boolean(item.updatePatch)
       )
       .map((item) => ({
         productId: item.existingProductId,
@@ -204,14 +296,32 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
         supplierTempKey: item.supplierTempKey,
       }));
 
-    if (toCreate.length === 0 && toUpdate.length === 0) return;
+    const stockUpdates: BulkImportStockUpdateInput[] = [];
+    if (canStockAdjust && stockColIndex !== null) {
+      for (const item of parseResult.items) {
+        for (const su of item.stockUpdates) {
+          stockUpdates.push({
+            sku: item.sku,
+            productId: item.existingProductId,
+            warehouseId: su.warehouseId,
+            warehouseTempKey: su.warehouseTempKey,
+            countedQty: su.newQty,
+          });
+        }
+      }
+    }
+
+    if (toCreate.length === 0 && toUpdate.length === 0 && stockUpdates.length === 0) return;
 
     setImporting(true);
     setProgress(null);
     const res = await bulkImportProducts({
       newSuppliers: canManageSuppliers && autoCreateSuppliers ? parseResult.newSuppliers : [],
+      newWarehouses: canManageCategories && autoCreateWarehouses ? parseResult.newWarehouses : [],
       toCreate,
       toUpdate,
+      stockUpdates,
+      recordMovements: canStockAdjust,
       onProgress: (p) => setProgress(p),
     });
     setImporting(false);
@@ -255,20 +365,31 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
       ? parseResult.summary.createCount + parseResult.summary.updateCount
       : 0;
 
+  const showStockColumn = canStockAdjust && stockColIndex !== null;
+
   const progressPercent =
     progress && progress.total > 0
       ? Math.min(100, Math.round((progress.done / progress.total) * 100))
       : 0;
 
-  const displayHeaders = PRODUCT_EXCEL_HEADERS.filter((h) => h.length > 0);
+  const displayHeaders = PRODUCT_EXCEL_EXPORT_HEADERS.filter((h) => h.length > 0);
+
+  const progressLabel =
+    progress?.phase === 'suppliers'
+      ? 'กำลังสร้างซัพพลายเออร์ใหม่...'
+      : progress?.phase === 'warehouses'
+      ? 'กำลังสร้างจุดจัดเก็บใหม่...'
+      : progress?.phase === 'stocks'
+      ? 'กำลังอัพเดทสต็อกแยกจุดจัดเก็บ...'
+      : 'กำลังนำเข้าและอัพเดทสินค้า...';
 
   return (
     <Modal
       open={open}
       onClose={handleClose}
-      title="นำเข้าสินค้าจาก Excel (.xlsx)"
-      subtitle={`คลัง: ${activeInventory?.name || '-'} · เพิ่มสินค้าใหม่และอัพเดทข้อมูลเดิมได้ในครั้งเดียว`}
-      maxWidthClass="sm:max-w-4xl"
+      title="นำเข้าสินค้า & อัพเดทสต็อกนับใหม่จาก Excel"
+      subtitle={`คลัง: ${activeInventory?.name || '-'} · เพิ่มสินค้าใหม่ อัพเดทข้อมูล และเก็บประวัติสต็อกเดิม/ล่าสุด`}
+      maxWidthClass="sm:max-w-5xl"
     >
       <div className="space-y-4">
         {/* Stage 1: Upload File */}
@@ -303,10 +424,12 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                 )}
               </div>
               <div className="text-sm font-medium text-(--text-primary)">
-                {parsing ? 'กำลังอ่านข้อมูลจากไฟล์ Excel...' : 'ลากไฟล์ .xlsx มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์'}
+                {parsing
+                  ? 'กำลังอ่านข้อมูลจากไฟล์ Excel...'
+                  : 'ลากไฟล์ .xlsx มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์'}
               </div>
               <p className="mt-1 text-xs text-(--text-secondary)">
-                รองรับไฟล์ตามรูปแบบตัวอย่าง (ชีต “รวมเช็คตามบริษัท”) และตรวจสอบตัวอย่างก่อนนำเข้าจริง
+                รองรับไฟล์ตามรูปแบบตัวอย่าง (ชีต “รวมเช็คตามบริษัท”) และเลือกคอลัมน์สต็อกนับใหม่/จุดจัดเก็บได้เอง
               </p>
             </div>
 
@@ -321,7 +444,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-(--text-primary) inline-flex items-center gap-1.5">
                   <FileSpreadsheet size={14} className="text-(--pastel-sage-text)" />
-                  รูปแบบคอลัมน์ที่รองรับ (เรียงตามไฟล์ตัวอย่าง)
+                  รูปแบบคอลัมน์ที่รองรับ (เรียงตามไฟล์ตัวอย่าง + คอลัมน์สต็อกพร้อมใช้)
                 </div>
                 <button
                   type="button"
@@ -344,6 +467,8 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                     className={`ks-badge ${
                       col === 'รหัสสินค้า' || col === 'ชื่อสินค้า(เต็ม)'
                         ? 'ks-badge-info'
+                        : col === 'จุดจัดเก็บ' || col === 'สต็อกนับใหม่' || col === 'สต็อกเดิม'
+                        ? 'ks-badge-positive'
                         : 'ks-badge-neutral'
                     }`}
                   >
@@ -354,13 +479,13 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
               </div>
               <ul className="text-[11.5px] text-(--text-secondary) space-y-1 list-disc pl-4">
                 <li>
-                  <strong className="text-(--text-primary)">รหัสสินค้า (SKU) ใหม่</strong> — เพิ่มสินค้าเข้าคลังใหม่ (ตั้งยอดคงเหลือเริ่มต้นเป็น 0)
+                  <strong className="text-(--text-primary)">อัพเดทสต็อกนับใหม่</strong> — ยอดล่าสุดเดิมจะถูกย้ายไปเก็บที่ <span className="font-medium text-(--text-primary)">สต็อกเดิม</span> และค่านับใหม่จะแสดงเป็น <span className="font-medium text-(--text-primary)">สต็อกล่าสุด</span> พร้อมส่วนต่าง (+/-)
                 </li>
                 <li>
-                  <strong className="text-(--text-primary)">รหัสสินค้า (SKU) เดิม</strong> — อัพเดทชื่อ, หน่วย, บรรจุ, สถานที่เก็บ และซัพพลายเออร์ <span className="underline">โดยไม่กระทบยอดคงเหลือและราคาเดิม</span>
+                  <strong className="text-(--text-primary)">รองรับหลายจุดจัดเก็บ</strong> — เลือกได้ว่าเป็นสต็อก <span className="font-medium text-(--text-primary)">หน้าร้าน / หลังร้าน</span> หรือแมปจากคอลัมน์ในไฟล์ Excel เพื่อแยกยอดแต่ละจุด
                 </li>
                 <li>
-                  ระบบกรอง <code className="font-mono-num">#N/A</code>, ค่า <code className="font-mono-num">0</code> จากสูตร XLOOKUP, แถวว่าง และรวมรหัสสินค้าที่ซ้ำในไฟล์เดียวกันให้อัตโนมัติ
+                  ระบบกรอง <code className="font-mono-num">#N/A</code>, ค่า <code className="font-mono-num">0</code> จากสูตร XLOOKUP ในช่องข้อความ, แถวว่าง และรวมรหัสสินค้าที่ซ้ำให้อัตโนมัติ
                 </li>
               </ul>
             </div>
@@ -392,7 +517,10 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                     value={activeSheetName}
                     disabled={importing}
                     onChange={(e) => {
-                      setActiveSheetName(e.target.value);
+                      const nextName = e.target.value;
+                      setActiveSheetName(nextName);
+                      const nextSheet = sheets.find((s) => s.name === nextName);
+                      if (nextSheet) applySheetDefaults(nextSheet);
                       setFilterTab('all');
                       setPreviewPage(1);
                     }}
@@ -426,11 +554,131 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
               </div>
             )}
 
+            {/* Stock & Location Mapping Card */}
+            {parseResult && parseResult.ok && sheetInspection && (
+              <div className="rounded-lg border border-(--border-hairline) bg-(--bg-surface) p-3.5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-(--text-primary) inline-flex items-center gap-1.5">
+                    <MapPin size={14} className="text-(--pastel-slate-text)" />
+                    ตั้งค่าการอัพเดทสต็อกนับใหม่และจุดจัดเก็บ
+                  </div>
+                  {canManageCategories && stockColIndex !== null && (!hasFrontWarehouse || !hasBackWarehouse) && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {!hasFrontWarehouse && (
+                        <button
+                          type="button"
+                          disabled={importing}
+                          onClick={() => handleQuickCreateWarehouse('หน้าร้าน', 'FRONT')}
+                          className="ks-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1"
+                        >
+                          <Plus size={11} />
+                          สร้างจุด “หน้าร้าน”
+                        </button>
+                      )}
+                      {!hasBackWarehouse && (
+                        <button
+                          type="button"
+                          disabled={importing}
+                          onClick={() => handleQuickCreateWarehouse('หลังร้าน', 'BACK')}
+                          className="ks-btn-secondary px-2 py-1 text-[11px] inline-flex items-center gap-1"
+                        >
+                          <Plus size={11} />
+                          สร้างจุด “หลังร้าน”
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-(--text-secondary) mb-1">
+                      คอลัมน์สต็อกนับใหม่
+                    </label>
+                    <Tooltip
+                      content={
+                        canStockAdjust
+                          ? 'เลือกคอลัมน์ที่มีจำนวนนับใหม่ หากยังไม่ต้องการอัพเดทสต็อกให้เลือก “ไม่อัพเดทสต็อก”'
+                          : 'บัญชีของคุณไม่มีสิทธิ์ปรับยอดสต็อก'
+                      }
+                    >
+                      <select
+                        value={canStockAdjust && stockColIndex !== null ? String(stockColIndex) : ''}
+                        disabled={!canStockAdjust || importing}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setStockColIndex(val === '' ? null : Number(val));
+                          setPreviewPage(1);
+                        }}
+                        className="ks-input py-1.5 text-xs"
+                      >
+                        <option value="">— ไม่อัพเดทสต็อก (เฉพาะข้อมูลสินค้า) —</option>
+                        {sheetInspection.headers.map((h) => (
+                          <option key={h.index} value={String(h.index)}>
+                            คอลัมน์ {h.colLetter}: {h.label}
+                          </option>
+                        ))}
+                      </select>
+                    </Tooltip>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-(--text-secondary) mb-1">
+                      จุดจัดเก็บปลายทาง (ค่าเริ่มต้น)
+                    </label>
+                    <select
+                      value={targetWarehouseId}
+                      disabled={!canStockAdjust || stockColIndex === null || importing}
+                      onChange={(e) => {
+                        setTargetWarehouseId(e.target.value);
+                        setPreviewPage(1);
+                      }}
+                      className="ks-input py-1.5 text-xs disabled:opacity-50"
+                    >
+                      <option value="">— ไม่ระบุจุด (อัพเดทสต็อกรวม) —</option>
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({w.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-(--text-secondary) mb-1">
+                      คอลัมน์ระบุจุดจัดเก็บในไฟล์ (ตัวเลือก)
+                    </label>
+                    <select
+                      value={
+                        canStockAdjust && stockColIndex !== null && warehouseColIndex !== null
+                          ? String(warehouseColIndex)
+                          : ''
+                      }
+                      disabled={!canStockAdjust || stockColIndex === null || importing}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setWarehouseColIndex(val === '' ? null : Number(val));
+                        setPreviewPage(1);
+                      }}
+                      className="ks-input py-1.5 text-xs disabled:opacity-50"
+                    >
+                      <option value="">— ใช้จุดจัดเก็บที่เลือกด้านซ้าย —</option>
+                      {sheetInspection.headers.map((h) => (
+                        <option key={h.index} value={String(h.index)}>
+                          คอลัมน์ {h.colLetter}: {h.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Summary & Preview Table */}
             {parseResult && parseResult.ok && (
               <>
                 {/* Summary KPI Strip */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                   <div className="rounded-lg border border-(--border-hairline) bg-(--bg-surface) px-3 py-2">
                     <div className="text-[11px] text-(--text-secondary)">เพิ่มใหม่</div>
                     <div className="mt-0.5 text-lg font-semibold font-mono-num text-(--pastel-sage-text)">
@@ -444,24 +692,32 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                     </div>
                   </div>
                   <div className="rounded-lg border border-(--border-hairline) bg-(--bg-surface) px-3 py-2">
+                    <div className="text-[11px] text-(--text-secondary)">อัพเดทสต็อก</div>
+                    <div className="mt-0.5 text-lg font-semibold font-mono-num text-(--pastel-sage-text)">
+                      {formatNumber(parseResult.summary.stockUpdateCount)}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-(--border-hairline) bg-(--bg-surface) px-3 py-2">
                     <div className="text-[11px] text-(--text-secondary)">เหมือนเดิม</div>
                     <div className="mt-0.5 text-lg font-semibold font-mono-num text-(--text-primary)">
                       {formatNumber(parseResult.summary.unchangedCount)}
                     </div>
                   </div>
                   <div className="rounded-lg border border-(--border-hairline) bg-(--bg-surface) px-3 py-2">
-                    <div className="text-[11px] text-(--text-secondary)">รวมรหัสซ้ำในไฟล์</div>
+                    <div className="text-[11px] text-(--text-secondary)">รวมรหัสซ้ำ</div>
                     <div className="mt-0.5 text-lg font-semibold font-mono-num text-(--pastel-ochre-text)">
                       {formatNumber(parseResult.summary.duplicateMergedCount)}
                     </div>
                   </div>
                   <div className="rounded-lg border border-(--border-hairline) bg-(--bg-surface) px-3 py-2">
                     <div className="text-[11px] text-(--text-secondary)">แถวผิดพลาด</div>
-                    <div className={`mt-0.5 text-lg font-semibold font-mono-num ${
-                      parseResult.summary.errorCount > 0
-                        ? 'text-(--pastel-rose-text)'
-                        : 'text-(--text-muted)'
-                    }`}>
+                    <div
+                      className={`mt-0.5 text-lg font-semibold font-mono-num ${
+                        parseResult.summary.errorCount > 0
+                          ? 'text-(--pastel-rose-text)'
+                          : 'text-(--text-muted)'
+                      }`}
+                    >
                       {formatNumber(parseResult.summary.errorCount)}
                     </div>
                   </div>
@@ -469,38 +725,75 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
 
                 {/* Options row */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <Tooltip
-                    content={
-                      canManageSuppliers
-                        ? 'หากพบชื่อบริษัทจำหน่ายที่ยังไม่มีในระบบ จะสร้างรายการซัพพลายเออร์ใหม่ให้อัตโนมัติ'
-                        : 'บัญชีของคุณไม่มีสิทธิ์จัดการซัพพลายเออร์ จึงจะเชื่อมเฉพาะซัพพลายเออร์ที่มีอยู่แล้ว'
-                    }
-                  >
-                    <label
-                      className={`inline-flex items-center gap-2 select-none ${
-                        canManageSuppliers && !importing ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
-                      }`}
+                  <div className="flex items-center gap-4 flex-wrap">
+                    <Tooltip
+                      content={
+                        canManageSuppliers
+                          ? 'หากพบชื่อบริษัทจำหน่ายที่ยังไม่มีในระบบ จะสร้างรายการซัพพลายเออร์ใหม่ให้อัตโนมัติ'
+                          : 'บัญชีของคุณไม่มีสิทธิ์จัดการซัพพลายเออร์'
+                      }
                     >
-                      <input
-                        type="checkbox"
-                        checked={canManageSuppliers && autoCreateSuppliers}
-                        disabled={!canManageSuppliers || importing}
-                        onChange={(e) => {
-                          setAutoCreateSuppliers(e.target.checked);
-                          setPreviewPage(1);
-                        }}
-                        className="rounded border-(--border-strong)"
-                      />
-                      <span className="text-(--text-primary)">
-                        สร้างซัพพลายเออร์ใหม่ให้อัตโนมัติ
-                        {canManageSuppliers && autoCreateSuppliers && parseResult.summary.newSuppliersCount > 0 && (
-                          <span className="ml-1.5 ks-badge ks-badge-info">
-                            +{formatNumber(parseResult.summary.newSuppliersCount)} ราย
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  </Tooltip>
+                      <label
+                        className={`inline-flex items-center gap-2 select-none ${
+                          canManageSuppliers && !importing
+                            ? 'cursor-pointer'
+                            : 'opacity-60 cursor-not-allowed'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={canManageSuppliers && autoCreateSuppliers}
+                          disabled={!canManageSuppliers || importing}
+                          onChange={(e) => {
+                            setAutoCreateSuppliers(e.target.checked);
+                            setPreviewPage(1);
+                          }}
+                          className="rounded border-(--border-strong)"
+                        />
+                        <span className="text-(--text-primary)">
+                          สร้างซัพพลายเออร์ใหม่อัตโนมัติ
+                          {canManageSuppliers &&
+                            autoCreateSuppliers &&
+                            parseResult.summary.newSuppliersCount > 0 && (
+                              <span className="ml-1.5 ks-badge ks-badge-info">
+                                +{formatNumber(parseResult.summary.newSuppliersCount)}
+                              </span>
+                            )}
+                        </span>
+                      </label>
+                    </Tooltip>
+
+                    {showStockColumn && warehouseColIndex !== null && (
+                      <label
+                        className={`inline-flex items-center gap-2 select-none ${
+                          canManageCategories && !importing
+                            ? 'cursor-pointer'
+                            : 'opacity-60 cursor-not-allowed'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={canManageCategories && autoCreateWarehouses}
+                          disabled={!canManageCategories || importing}
+                          onChange={(e) => {
+                            setAutoCreateWarehouses(e.target.checked);
+                            setPreviewPage(1);
+                          }}
+                          className="rounded border-(--border-strong)"
+                        />
+                        <span className="text-(--text-primary)">
+                          สร้างจุดจัดเก็บใหม่อัตโนมัติ
+                          {canManageCategories &&
+                            autoCreateWarehouses &&
+                            parseResult.summary.newWarehousesCount > 0 && (
+                              <span className="ml-1.5 ks-badge ks-badge-info">
+                                +{formatNumber(parseResult.summary.newWarehousesCount)}
+                              </span>
+                            )}
+                        </span>
+                      </label>
+                    )}
+                  </div>
 
                   <div className="text-[11px] text-(--text-muted)">
                     อ่าน {formatNumber(parseResult.summary.uniqueSkuCount)} SKU ไม่ซ้ำ
@@ -514,11 +807,31 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {(
                     [
-                      { id: 'all', label: `ทั้งหมด (${formatNumber(parseResult.items.length)})`, show: true },
-                      { id: 'create', label: `เพิ่มใหม่ (${formatNumber(parseResult.summary.createCount)})`, show: parseResult.summary.createCount > 0 },
-                      { id: 'update', label: `อัพเดท (${formatNumber(parseResult.summary.updateCount)})`, show: parseResult.summary.updateCount > 0 },
-                      { id: 'unchanged', label: `เหมือนเดิม (${formatNumber(parseResult.summary.unchangedCount)})`, show: parseResult.summary.unchangedCount > 0 },
-                      { id: 'errors', label: `ผิดพลาด (${formatNumber(parseResult.summary.errorCount)})`, show: parseResult.summary.errorCount > 0 },
+                      {
+                        id: 'all',
+                        label: `ทั้งหมด (${formatNumber(parseResult.items.length)})`,
+                        show: true,
+                      },
+                      {
+                        id: 'create',
+                        label: `เพิ่มใหม่ (${formatNumber(parseResult.summary.createCount)})`,
+                        show: parseResult.summary.createCount > 0,
+                      },
+                      {
+                        id: 'update',
+                        label: `อัพเดท (${formatNumber(parseResult.summary.updateCount)})`,
+                        show: parseResult.summary.updateCount > 0,
+                      },
+                      {
+                        id: 'unchanged',
+                        label: `เหมือนเดิม (${formatNumber(parseResult.summary.unchangedCount)})`,
+                        show: parseResult.summary.unchangedCount > 0,
+                      },
+                      {
+                        id: 'errors',
+                        label: `ผิดพลาด (${formatNumber(parseResult.summary.errorCount)})`,
+                        show: parseResult.summary.errorCount > 0,
+                      },
                     ] as Array<{ id: PreviewFilterTab; label: string; show: boolean }>
                   )
                     .filter((t) => t.show)
@@ -576,15 +889,9 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                             <td className="px-3 py-2 font-mono-num text-(--text-muted)">
                               {err.rowNumber}
                             </td>
-                            <td className="px-3 py-2 font-mono-num">
-                              {err.sku || '-'}
-                            </td>
-                            <td className="px-3 py-2 truncate max-w-[220px]">
-                              {err.name || '-'}
-                            </td>
-                            <td className="px-3 py-2 text-(--pastel-rose-text)">
-                              {err.message}
-                            </td>
+                            <td className="px-3 py-2 font-mono-num">{err.sku || '-'}</td>
+                            <td className="px-3 py-2 truncate max-w-[220px]">{err.name || '-'}</td>
+                            <td className="px-3 py-2 text-(--pastel-rose-text)">{err.message}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -600,6 +907,11 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                           <th className="px-3 py-2 font-medium">ชื่อสินค้า(เต็ม)</th>
                           <th className="px-3 py-2 font-medium whitespace-nowrap">หน่วย / บรรจุ</th>
                           <th className="px-3 py-2 font-medium whitespace-nowrap">สถานที่เก็บ</th>
+                          {showStockColumn && (
+                            <th className="px-3 py-2 font-medium whitespace-nowrap">
+                              สต็อก (เดิม → ใหม่)
+                            </th>
+                          )}
                           <th className="px-3 py-2 font-medium">บริษัทจำหน่าย</th>
                         </tr>
                       </thead>
@@ -625,7 +937,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                             <td className="px-3 py-2 font-mono-num whitespace-nowrap align-top text-(--text-primary)">
                               {item.sku}
                             </td>
-                            <td className="px-3 py-2 align-top min-w-[180px] max-w-[260px]">
+                            <td className="px-3 py-2 align-top min-w-[170px] max-w-[250px]">
                               <div className="text-(--text-primary) leading-snug break-words">
                                 {item.name}
                               </div>
@@ -646,7 +958,57 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                             <td className="px-3 py-2 align-top text-(--text-secondary) whitespace-nowrap">
                               {item.binLocation || '-'}
                             </td>
-                            <td className="px-3 py-2 align-top min-w-[150px] max-w-[220px]">
+                            {showStockColumn && (
+                              <td className="px-3 py-2 align-top whitespace-nowrap font-mono-num">
+                                {item.stockUpdates.length === 0 ? (
+                                  <span className="text-(--text-muted)">—</span>
+                                ) : (
+                                  <div className="space-y-1">
+                                    {item.stockUpdates.map((su) => (
+                                      <div key={su.warehouseKey} className="text-[11.5px]">
+                                        <span className="text-(--text-secondary)">
+                                          {su.warehouseLabel}
+                                          {su.isNewWarehouse ? ' (ใหม่)' : ''}:
+                                        </span>{' '}
+                                        {su.previousQty === undefined ? (
+                                          <span className="font-semibold text-(--pastel-sage-text)">
+                                            {formatNumber(su.newQty)}
+                                          </span>
+                                        ) : (
+                                          <>
+                                            <span className="text-(--text-muted)">
+                                              {formatNumber(su.previousQty)}
+                                            </span>{' '}
+                                            <span className="text-(--text-muted)">→</span>{' '}
+                                            <span className="font-semibold text-(--text-primary)">
+                                              {formatNumber(su.newQty)}
+                                            </span>
+                                            {su.delta !== undefined && (
+                                              <span
+                                                className={`ml-1.5 ks-badge text-[10px] ${
+                                                  su.delta > 0
+                                                    ? 'ks-badge-positive'
+                                                    : su.delta < 0
+                                                    ? 'ks-badge-danger'
+                                                    : 'ks-badge-neutral'
+                                                }`}
+                                              >
+                                                {su.delta > 0
+                                                  ? `+${formatNumber(su.delta)}`
+                                                  : su.delta < 0
+                                                  ? formatNumber(su.delta)
+                                                  : 'เท่าเดิม'}
+                                              </span>
+                                            )}
+                                          </>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                            )}
+                            <td className="px-3 py-2 align-top min-w-[140px] max-w-[200px]">
                               {item.supplierName ? (
                                 <div className="text-(--text-secondary) break-words">
                                   {item.supplierName}
@@ -671,7 +1033,9 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                 {activeListCount > PREVIEW_PAGE_SIZE && (
                   <div className="flex items-center justify-between text-xs text-(--text-secondary)">
                     <span className="font-mono-num">
-                      แสดง {formatNumber(pageStart + 1)}–{formatNumber(Math.min(pageStart + PREVIEW_PAGE_SIZE, activeListCount))} จาก {formatNumber(activeListCount)} รายการ
+                      แสดง {formatNumber(pageStart + 1)}–
+                      {formatNumber(Math.min(pageStart + PREVIEW_PAGE_SIZE, activeListCount))} จาก{' '}
+                      {formatNumber(activeListCount)} รายการ
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -705,13 +1069,12 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-medium text-(--text-primary) inline-flex items-center gap-1.5">
                         <Loader2 size={13} className="animate-spin" />
-                        {progress?.phase === 'suppliers'
-                          ? 'กำลังสร้างซัพพลายเออร์ใหม่...'
-                          : 'กำลังนำเข้าและอัพเดทสินค้า...'}
+                        {progressLabel}
                       </span>
                       {progress && (
                         <span className="font-mono-num text-(--text-secondary)">
-                          {formatNumber(progress.done)} / {formatNumber(progress.total)} ({progressPercent}%)
+                          {formatNumber(progress.done)} / {formatNumber(progress.total)} (
+                          {progressPercent}%)
                         </span>
                       )}
                     </div>

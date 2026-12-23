@@ -110,6 +110,11 @@ function mapProductRow(r: DbRow): ProductItem {
     costPrice: Number(r.cost_price ?? 0),
     sellingPrice: Number(r.selling_price ?? 0),
     stockQty: Number(r.stock_qty ?? 0),
+    previousStockQty:
+      r.previous_stock_qty !== null && r.previous_stock_qty !== undefined
+        ? Number(r.previous_stock_qty)
+        : undefined,
+    stockUpdatedAt: r.stock_updated_at ? String(r.stock_updated_at) : undefined,
     minStock: Number(r.min_stock ?? 5),
     binLocation: r.bin_location ? String(r.bin_location) : undefined,
     imageUrl: r.image_url ? String(r.image_url) : undefined,
@@ -126,6 +131,11 @@ function mapProductWarehouseStockRow(r: DbRow): ProductWarehouseStock {
     productId: String(r.product_id),
     warehouseId: String(r.warehouse_id),
     stockQty: Number(r.stock_qty ?? 0),
+    previousStockQty:
+      r.previous_stock_qty !== null && r.previous_stock_qty !== undefined
+        ? Number(r.previous_stock_qty)
+        : undefined,
+    stockUpdatedAt: r.stock_updated_at ? String(r.stock_updated_at) : undefined,
     binLocation: r.bin_location ? String(r.bin_location) : undefined,
     updatedAt: String(r.updated_at),
   };
@@ -516,9 +526,13 @@ export async function deleteSupplierInDb(supplierId: string): Promise<{ ok: bool
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
-export async function upsertProductInDb(product: ProductItem): Promise<{ ok: boolean; error?: string }> {
-  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
-  const { error } = await supabase.from('products').upsert({
+function isMissingStockHistoryColumnError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return lower.includes('previous_stock_qty') || lower.includes('stock_updated_at');
+}
+
+function toProductDbPayload(product: ProductItem, includeStockHistory = true): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
     id: product.id,
     inventory_id: product.inventoryId,
     sku: product.sku,
@@ -537,7 +551,21 @@ export async function upsertProductInDb(product: ProductItem): Promise<{ ok: boo
     status: product.status,
     notes: product.notes ?? null,
     updated_at: product.updatedAt,
-  });
+  };
+  if (includeStockHistory) {
+    payload.previous_stock_qty = product.previousStockQty ?? null;
+    payload.stock_updated_at = product.stockUpdatedAt ?? null;
+  }
+  return payload;
+}
+
+export async function upsertProductInDb(product: ProductItem): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
+  const { error } = await supabase.from('products').upsert(toProductDbPayload(product, true));
+  if (error && isMissingStockHistoryColumnError(error.message)) {
+    const retry = await supabase.from('products').upsert(toProductDbPayload(product, false));
+    return retry.error ? { ok: false, error: retry.error.message } : { ok: true };
+  }
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
@@ -569,38 +597,140 @@ export async function bulkUpsertSuppliersInDb(
   return { ok: true };
 }
 
-export async function bulkUpsertProductsInDb(
-  products: ProductItem[],
+export async function bulkUpsertWarehousesInDb(
+  warehouses: WarehouseLocation[],
   onProgress?: (done: number, total: number) => void
 ): Promise<{ ok: boolean; error?: string }> {
   if (!supabase) return { ok: false, error: 'Supabase is not configured' };
-  const total = products.length;
+  const total = warehouses.length;
   if (total === 0) return { ok: true };
 
   for (let i = 0; i < total; i += BULK_UPSERT_CHUNK_SIZE) {
-    const chunk = products.slice(i, i + BULK_UPSERT_CHUNK_SIZE).map((product) => ({
-      id: product.id,
-      inventory_id: product.inventoryId,
-      sku: product.sku,
-      barcode: product.barcode ?? null,
-      name: product.name,
-      category_id: product.categoryId || null,
-      warehouse_id: product.warehouseId || null,
-      supplier_id: product.supplierId || null,
-      unit: product.unit,
-      cost_price: product.costPrice,
-      selling_price: product.sellingPrice,
-      stock_qty: product.stockQty,
-      min_stock: product.minStock,
-      bin_location: product.binLocation ?? null,
-      image_url: product.imageUrl ?? null,
-      status: product.status,
-      notes: product.notes ?? null,
-      updated_at: product.updatedAt,
+    const chunk = warehouses.slice(i, i + BULK_UPSERT_CHUNK_SIZE).map((wh) => ({
+      id: wh.id,
+      inventory_id: wh.inventoryId,
+      name: wh.name,
+      code: wh.code,
+      address: wh.address ?? null,
+      is_default: Boolean(wh.isDefault),
+      updated_at: wh.updatedAt,
     }));
-    const { error } = await supabase.from('products').upsert(chunk, { onConflict: 'id' });
+    const { error } = await supabase.from('warehouses').upsert(chunk, { onConflict: 'id' });
     if (error) return { ok: false, error: error.message };
     onProgress?.(Math.min(i + chunk.length, total), total);
+  }
+  return { ok: true };
+}
+
+export async function bulkUpsertProductsInDb(
+  products: ProductItem[],
+  onProgress?: (done: number, total: number) => void
+): Promise<{ ok: boolean; error?: string; schemaOutdated?: boolean }> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
+  const total = products.length;
+  if (total === 0) return { ok: true };
+  let includeStockHistory = true;
+  let schemaOutdated = false;
+
+  for (let i = 0; i < total; i += BULK_UPSERT_CHUNK_SIZE) {
+    const slice = products.slice(i, i + BULK_UPSERT_CHUNK_SIZE);
+    let { error } = await supabase
+      .from('products')
+      .upsert(slice.map((p) => toProductDbPayload(p, includeStockHistory)), { onConflict: 'id' });
+    if (error && includeStockHistory && isMissingStockHistoryColumnError(error.message)) {
+      includeStockHistory = false;
+      schemaOutdated = true;
+      const retry = await supabase
+        .from('products')
+        .upsert(slice.map((p) => toProductDbPayload(p, false)), { onConflict: 'id' });
+      error = retry.error;
+    }
+    if (error) return { ok: false, error: error.message };
+    onProgress?.(Math.min(i + slice.length, total), total);
+  }
+  return { ok: true, schemaOutdated };
+}
+
+function toWarehouseStockDbPayload(
+  row: ProductWarehouseStock,
+  includeStockHistory = true
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    id: row.id,
+    inventory_id: row.inventoryId,
+    product_id: row.productId,
+    warehouse_id: row.warehouseId,
+    stock_qty: row.stockQty,
+    bin_location: row.binLocation ?? null,
+    updated_at: row.updatedAt,
+  };
+  if (includeStockHistory) {
+    payload.previous_stock_qty = row.previousStockQty ?? null;
+    payload.stock_updated_at = row.stockUpdatedAt ?? null;
+  }
+  return payload;
+}
+
+export async function bulkUpsertWarehouseStocksInDb(
+  rows: ProductWarehouseStock[],
+  onProgress?: (done: number, total: number) => void
+): Promise<{ ok: boolean; error?: string; schemaOutdated?: boolean }> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
+  const total = rows.length;
+  if (total === 0) return { ok: true };
+  let includeStockHistory = true;
+  let schemaOutdated = false;
+
+  for (let i = 0; i < total; i += BULK_UPSERT_CHUNK_SIZE) {
+    const slice = rows.slice(i, i + BULK_UPSERT_CHUNK_SIZE);
+    let { error } = await supabase
+      .from('product_warehouse_stocks')
+      .upsert(slice.map((r) => toWarehouseStockDbPayload(r, includeStockHistory)), {
+        onConflict: 'product_id,warehouse_id',
+      });
+    if (error && includeStockHistory && isMissingStockHistoryColumnError(error.message)) {
+      includeStockHistory = false;
+      schemaOutdated = true;
+      const retry = await supabase
+        .from('product_warehouse_stocks')
+        .upsert(slice.map((r) => toWarehouseStockDbPayload(r, false)), {
+          onConflict: 'product_id,warehouse_id',
+        });
+      error = retry.error;
+    }
+    if (error) return { ok: false, error: error.message };
+    onProgress?.(Math.min(i + slice.length, total), total);
+  }
+  return { ok: true, schemaOutdated };
+}
+
+export async function bulkInsertStockMovementsInDb(
+  movements: StockMovement[]
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
+  const total = movements.length;
+  if (total === 0) return { ok: true };
+
+  for (let i = 0; i < total; i += BULK_UPSERT_CHUNK_SIZE) {
+    const chunk = movements.slice(i, i + BULK_UPSERT_CHUNK_SIZE).map((mov) => ({
+      id: mov.id,
+      inventory_id: mov.inventoryId,
+      product_id: mov.productId,
+      warehouse_id: mov.warehouseId || null,
+      to_warehouse_id: mov.toWarehouseId || null,
+      movement_type: mov.type,
+      quantity_change: mov.quantityChange,
+      before_qty: mov.beforeQty,
+      after_qty: mov.afterQty,
+      unit_cost: mov.unitCost ?? null,
+      reference_no: mov.referenceNo ?? null,
+      note: mov.note ?? null,
+      movement_date: mov.movementDate,
+      created_by: mov.createdBy,
+      created_at: mov.createdAt,
+    }));
+    const { error } = await supabase.from('stock_movements').insert(chunk);
+    if (error) return { ok: false, error: error.message };
   }
   return { ok: true };
 }

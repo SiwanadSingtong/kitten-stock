@@ -30,7 +30,6 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { ViewModeToggle } from '@/components/ui/ViewModeToggle';
 import { useInventory } from '@/context/InventoryContext';
 import {
-  formatCurrency,
   formatNumber,
   generateSku,
   getCategoryBadgeProps,
@@ -64,6 +63,7 @@ export const ProductsView: React.FC = () => {
     currentMembership,
     categories,
     warehouses,
+    warehouseStocks,
     suppliers,
     getProductWarehouseStock,
     getProductStockBreakdown,
@@ -79,11 +79,12 @@ export const ProductsView: React.FC = () => {
   const [query, setQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterCat, setFilterCat] = useState<string>('all');
+  const [filterWarehouse, setFilterWarehouse] = useState<string>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [currentPage, setCurrentPage] = useState(1);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
-  const { items, isLoading } = useInventorySearch<ProductItem>({
+  const { items: rawItems, isLoading } = useInventorySearch<ProductItem>({
     scope: 'products',
     query,
     category: filterCat,
@@ -91,9 +92,25 @@ export const ProductsView: React.FC = () => {
     limit: 10_000,
   });
 
+  const pwsByProductAndWh = useMemo(() => {
+    const map = new Map<string, (typeof warehouseStocks)[number]>();
+    for (const row of warehouseStocks) {
+      map.set(`${row.productId}::${row.warehouseId}`, row);
+    }
+    return map;
+  }, [warehouseStocks]);
+
+  const items = useMemo(() => {
+    if (filterWarehouse === 'all') return rawItems;
+    return rawItems.filter(
+      (p) =>
+        pwsByProductAndWh.has(`${p.id}::${filterWarehouse}`) || p.warehouseId === filterWarehouse
+    );
+  }, [rawItems, filterWarehouse, pwsByProductAndWh]);
+
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, filterStatus, filterCat, items.length]);
+  }, [query, filterStatus, filterCat, filterWarehouse, items.length]);
 
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -103,8 +120,26 @@ export const ProductsView: React.FC = () => {
     [items, pageStart]
   );
 
+  const getDisplayStock = useCallback(
+    (item: ProductItem) => {
+      if (filterWarehouse === 'all') {
+        return {
+          current: item.stockQty,
+          previous: item.previousStockQty,
+          breakdown: getProductStockBreakdown(item.id),
+        };
+      }
+      const row = pwsByProductAndWh.get(`${item.id}::${filterWarehouse}`);
+      return {
+        current: row ? row.stockQty : item.warehouseId === filterWarehouse ? item.stockQty : 0,
+        previous: row?.previousStockQty,
+        breakdown: [],
+      };
+    },
+    [filterWarehouse, getProductStockBreakdown, pwsByProductAndWh]
+  );
+
   const canManage = canPerformAction(currentMembership, 'manage_products');
-  const canViewCost = canPerformAction(currentMembership, 'view_cost_price');
   const canManageCategories = canPerformAction(currentMembership, 'manage_categories');
   const canManageSuppliers = canPerformAction(currentMembership, 'manage_suppliers');
   const canStockIn = canPerformAction(currentMembership, 'stock_in');
@@ -267,7 +302,11 @@ export const ProductsView: React.FC = () => {
   const handleExportExcel = async () => {
     await exportAction.run(async () => {
       try {
-        await exportProductsToExcel(items, suppliers);
+        await exportProductsToExcel(items, suppliers, {
+          warehouses,
+          warehouseStocks,
+          filterWarehouseId: filterWarehouse,
+        });
         showToast('ส่งออกไฟล์ Excel รายการสินค้าแล้ว');
       } catch (err) {
         showToast(
@@ -336,7 +375,7 @@ export const ProductsView: React.FC = () => {
 
       {/* Filter Toolbar */}
       <div className="ks-card p-3.5 space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
           <SearchInput
             value={query}
             onChange={setQuery}
@@ -354,6 +393,19 @@ export const ProductsView: React.FC = () => {
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filterWarehouse}
+            onChange={(e) => setFilterWarehouse(e.target.value)}
+            aria-label="กรองตามจุดจัดเก็บ"
+            className="ks-input text-xs sm:text-sm"
+          >
+            <option value="all">ทุกจุดจัดเก็บ ({warehouses.length})</option>
+            {warehouses.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
               </option>
             ))}
           </select>
@@ -382,11 +434,14 @@ export const ProductsView: React.FC = () => {
 
       {/* Empty / No-Results State */}
       {items.length === 0 ? (
-        query.trim().length > 0 || filterStatus !== 'all' || filterCat !== 'all' ? (
+        query.trim().length > 0 ||
+        filterStatus !== 'all' ||
+        filterCat !== 'all' ||
+        filterWarehouse !== 'all' ? (
           <EmptyState
             variant="no-results"
             title="ไม่พบรายการสินค้าตามเงื่อนไขที่ค้นหา"
-            description="ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองสถานะและหมวดหมู่เพื่อดูสินค้าทั้งหมด"
+            description="ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองสถานะ หมวดหมู่ และจุดจัดเก็บเพื่อดูสินค้าทั้งหมด"
             action={
               <button
                 type="button"
@@ -394,6 +449,7 @@ export const ProductsView: React.FC = () => {
                   setQuery('');
                   setFilterStatus('all');
                   setFilterCat('all');
+                  setFilterWarehouse('all');
                 }}
                 className="ks-btn-secondary px-3.5 py-1.5 text-xs"
               >
@@ -438,8 +494,8 @@ export const ProductsView: React.FC = () => {
               headers={[
                 { label: 'สินค้า / SKU' },
                 { label: 'หมวดหมู่ & จุดเก็บ' },
-                { label: 'คงเหลือ', align: 'right' },
-                ...(canViewCost ? [{ label: 'ทุน / ขาย', align: 'right' as const }] : [{ label: 'ราคาขาย', align: 'right' as const }]),
+                { label: 'สต็อกเดิม', align: 'right' },
+                { label: 'สต็อกล่าสุด', align: 'right' },
                 { label: 'สถานะ' },
                 { label: 'จัดการ', align: 'right' },
               ]}
@@ -448,6 +504,11 @@ export const ProductsView: React.FC = () => {
                 const cat = catMap.get(item.categoryId || '');
                 const wh = whMap.get(item.warehouseId || '');
                 const health = STOCK_HEALTH_META[getProductStockHealth(item)];
+                const displayStock = getDisplayStock(item);
+                const delta =
+                  displayStock.previous !== undefined
+                    ? displayStock.current - displayStock.previous
+                    : undefined;
                 return (
                   <tr key={item.id} className="hover:bg-(--bg-subtle) transition-colors">
                     <td className="px-4 py-3">
@@ -469,37 +530,61 @@ export const ProductsView: React.FC = () => {
                         })()}
                       </div>
                       <div className="text-[11px] text-(--text-muted) mt-0.5">
-                        {wh?.name || '-'}
+                        {filterWarehouse !== 'all'
+                          ? whMap.get(filterWarehouse)?.name || '-'
+                          : wh?.name || '-'}
                         {item.binLocation ? ` · ช่อง ${item.binLocation}` : ''}
                       </div>
                     </td>
                     <td className="px-3 py-3 text-right font-mono-num">
-                      <div className="font-semibold text-(--text-primary)">
-                        {formatNumber(item.stockQty)}{' '}
-                        <span className="text-xs font-normal text-(--text-muted)">{item.unit}</span>
-                      </div>
-                      {item.minStock > 0 && (
-                        <div className="text-[11px] text-(--text-muted)">
-                          ขั้นต่ำ {formatNumber(item.minStock)}
+                      {displayStock.previous !== undefined ? (
+                        <div className="text-(--text-secondary)">
+                          {formatNumber(displayStock.previous)}{' '}
+                          <span className="text-[11px] text-(--text-muted)">{item.unit}</span>
                         </div>
+                      ) : (
+                        <span className="text-(--text-muted)">—</span>
                       )}
-                      {(() => {
-                        const breakdown = getProductStockBreakdown(item.id).filter(
-                          (b) => b.stockQty !== 0
-                        );
-                        if (breakdown.length <= 1) return null;
-                        return (
-                          <div className="mt-0.5 text-[10px] text-(--text-muted)">
-                            {breakdown.map((b) => `${b.warehouseCode}: ${formatNumber(b.stockQty)}`).join(' · ')}
-                          </div>
-                        );
-                      })()}
                     </td>
                     <td className="px-3 py-3 text-right font-mono-num">
-                      <div className="font-medium">{formatCurrency(item.sellingPrice)}</div>
-                      {canViewCost && (
-                        <div className="text-[11px] text-(--text-muted)">
-                          ทุน {formatCurrency(item.costPrice)}
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <span className="font-semibold text-(--text-primary)">
+                          {formatNumber(displayStock.current)}{' '}
+                          <span className="text-xs font-normal text-(--text-muted)">
+                            {item.unit}
+                          </span>
+                        </span>
+                        {delta !== undefined && (
+                          <span
+                            className={`ks-badge text-[10px] ${
+                              delta > 0
+                                ? 'ks-badge-positive'
+                                : delta < 0
+                                ? 'ks-badge-danger'
+                                : 'ks-badge-neutral'
+                            }`}
+                          >
+                            {delta > 0
+                              ? `+${formatNumber(delta)}`
+                              : delta < 0
+                              ? formatNumber(delta)
+                              : 'เท่าเดิม'}
+                          </span>
+                        )}
+                      </div>
+                      {filterWarehouse === 'all' && displayStock.breakdown.length > 0 && (
+                        <div className="mt-1 flex flex-wrap justify-end gap-1">
+                          {displayStock.breakdown.map((b) => (
+                            <span
+                              key={b.warehouseId}
+                              className="inline-flex items-center rounded bg-(--bg-subtle) border border-(--border-hairline) px-1.5 py-0.5 text-[10.5px] text-(--text-secondary)"
+                            >
+                              {b.warehouseName}: {formatNumber(b.stockQty)}
+                              {b.previousStockQty !== undefined
+                                ? ` (เดิม ${formatNumber(b.previousStockQty)})`
+                                : ''}
+                            </span>
+                          ))}
                         </div>
                       )}
                     </td>
@@ -578,6 +663,11 @@ export const ProductsView: React.FC = () => {
             {pagedItems.map((item) => {
               const cat = catMap.get(item.categoryId || '');
               const health = STOCK_HEALTH_META[getProductStockHealth(item)];
+              const displayStock = getDisplayStock(item);
+              const delta =
+                displayStock.previous !== undefined
+                  ? displayStock.current - displayStock.previous
+                  : undefined;
               return (
                 <div key={item.id} className="ks-card ks-card-interactive p-4 flex flex-col justify-between gap-3">
                   <div>
@@ -600,30 +690,70 @@ export const ProductsView: React.FC = () => {
                     })()}
                   </div>
 
-                  <div className="pt-3 border-t border-(--border-hairline) flex items-end justify-between gap-2">
-                    <div className="font-mono-num">
-                      <div className="text-lg font-semibold leading-none">
-                        {formatNumber(item.stockQty)}{' '}
-                        <span className="text-xs font-normal text-(--text-muted)">{item.unit}</span>
+                  <div className="pt-3 border-t border-(--border-hairline) space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2 rounded-lg bg-(--bg-subtle) border border-(--border-hairline) p-2.5 font-mono-num">
+                      <div>
+                        <div className="text-[10.5px] text-(--text-muted)">สต็อกเดิม</div>
+                        <div className="mt-0.5 text-sm font-medium text-(--text-secondary)">
+                          {displayStock.previous !== undefined ? (
+                            <>
+                              {formatNumber(displayStock.previous)}{' '}
+                              <span className="text-[11px] font-normal text-(--text-muted)">
+                                {item.unit}
+                              </span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </div>
                       </div>
-                      <div className="mt-1 text-[11px] text-(--text-muted)">
-                        ขาย {formatCurrency(item.sellingPrice)}
-                        {canViewCost ? ` · ทุน ${formatCurrency(item.costPrice)}` : ''}
+                      <div className="border-l border-(--border-hairline) pl-2.5">
+                        <div className="flex items-center gap-1.5 text-[10.5px] text-(--text-muted)">
+                          <span>สต็อกล่าสุด</span>
+                          {delta !== undefined && (
+                            <span
+                              className={`ks-badge text-[9.5px] px-1.5 py-0 ${
+                                delta > 0
+                                  ? 'ks-badge-positive'
+                                  : delta < 0
+                                  ? 'ks-badge-danger'
+                                  : 'ks-badge-neutral'
+                              }`}
+                            >
+                              {delta > 0
+                                ? `+${formatNumber(delta)}`
+                                : delta < 0
+                                ? formatNumber(delta)
+                                : 'เท่าเดิม'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-base font-semibold text-(--text-primary)">
+                          {formatNumber(displayStock.current)}{' '}
+                          <span className="text-[11px] font-normal text-(--text-muted)">
+                            {item.unit}
+                          </span>
+                        </div>
                       </div>
-                      {(() => {
-                        const breakdown = getProductStockBreakdown(item.id).filter(
-                          (b) => b.stockQty !== 0
-                        );
-                        if (breakdown.length <= 1) return null;
-                        return (
-                          <div className="mt-1 text-[10px] text-(--text-muted)">
-                            {breakdown.map((b) => `${b.warehouseCode}: ${formatNumber(b.stockQty)}`).join(' · ')}
-                          </div>
-                        );
-                      })()}
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    {filterWarehouse === 'all' && displayStock.breakdown.length > 0 && (
+                      <div className="flex flex-wrap gap-1 font-mono-num">
+                        {displayStock.breakdown.map((b) => (
+                          <span
+                            key={b.warehouseId}
+                            className="inline-flex items-center rounded bg-(--bg-subtle) border border-(--border-hairline) px-1.5 py-0.5 text-[10.5px] text-(--text-secondary)"
+                          >
+                            {b.warehouseName}: {formatNumber(b.stockQty)}
+                            {b.previousStockQty !== undefined
+                              ? ` (เดิม ${formatNumber(b.previousStockQty)})`
+                              : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-end gap-1">
                       <RoleGuard action="stock_in">
                         <Tooltip content="รับเข้าด่วน (+IN)">
                           <button

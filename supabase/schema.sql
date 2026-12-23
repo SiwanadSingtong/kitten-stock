@@ -208,6 +208,8 @@ create table if not exists public.products (
   cost_price numeric(12,2) not null default 0,
   selling_price numeric(12,2) not null default 0,
   stock_qty int not null default 0,
+  previous_stock_qty int,
+  stock_updated_at timestamptz,
   min_stock int not null default 5,
   bin_location text,
   image_url text,
@@ -217,6 +219,9 @@ create table if not exists public.products (
   unique (inventory_id, sku)
 );
 
+alter table public.products add column if not exists previous_stock_qty int;
+alter table public.products add column if not exists stock_updated_at timestamptz;
+
 -- สต็อกแยกตามจุดจัดเก็บจริง (Multi-Warehouse Stock Ledger)
 create table if not exists public.product_warehouse_stocks (
   id uuid primary key default gen_random_uuid(),
@@ -224,10 +229,15 @@ create table if not exists public.product_warehouse_stocks (
   product_id uuid not null references public.products(id) on delete cascade,
   warehouse_id uuid not null references public.warehouses(id) on delete cascade,
   stock_qty int not null default 0,
+  previous_stock_qty int,
+  stock_updated_at timestamptz,
   bin_location text,
   updated_at timestamptz not null default now(),
   unique (product_id, warehouse_id)
 );
+
+alter table public.product_warehouse_stocks add column if not exists previous_stock_qty int;
+alter table public.product_warehouse_stocks add column if not exists stock_updated_at timestamptz;
 
 create index if not exists idx_pws_inventory on public.product_warehouse_stocks(inventory_id);
 create index if not exists idx_pws_product on public.product_warehouse_stocks(product_id);

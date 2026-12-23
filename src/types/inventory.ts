@@ -191,6 +191,8 @@ export interface ProductItem {
   costPrice: number;
   sellingPrice: number;
   stockQty: number;
+  previousStockQty?: number;
+  stockUpdatedAt?: string;
   minStock: number;
   binLocation?: string;
   imageUrl?: string;
@@ -205,6 +207,8 @@ export interface ProductWarehouseStock {
   productId: string;
   warehouseId: string;
   stockQty: number;
+  previousStockQty?: number;
+  stockUpdatedAt?: string;
   binLocation?: string;
   updatedAt: string;
 }

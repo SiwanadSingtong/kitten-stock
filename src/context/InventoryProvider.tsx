@@ -41,8 +41,11 @@ import {
 } from '@/lib/inviteApi';
 import { getInviteCodeStatus } from '@/lib/inviteCode';
 import {
+  bulkInsertStockMovementsInDb,
   bulkUpsertProductsInDb,
   bulkUpsertSuppliersInDb,
+  bulkUpsertWarehousesInDb,
+  bulkUpsertWarehouseStocksInDb,
   commitStockCountInDb,
   createInventoryInDb,
   deleteCategoryInDb,
@@ -73,6 +76,7 @@ import type {
   StockMovement,
   SupplierItem,
   SyncStatus,
+  WarehouseLocation,
 } from '@/types/inventory';
 
 const USER_STORAGE_PREFIX = 'kitten_stock_store_user_';
@@ -120,6 +124,8 @@ function upsertWarehouseStockRow(
     productId: string;
     warehouseId: string;
     stockQty: number;
+    previousStockQty?: number;
+    stockUpdatedAt?: string;
     binLocation?: string;
     updatedAt: string;
   }
@@ -133,6 +139,10 @@ function upsertWarehouseStockRow(
         ? {
             ...row,
             stockQty: entry.stockQty,
+            previousStockQty:
+              entry.previousStockQty !== undefined ? entry.previousStockQty : row.previousStockQty,
+            stockUpdatedAt:
+              entry.stockUpdatedAt !== undefined ? entry.stockUpdatedAt : row.stockUpdatedAt,
             binLocation: entry.binLocation ?? row.binLocation,
             updatedAt: entry.updatedAt,
           }
@@ -147,6 +157,8 @@ function upsertWarehouseStockRow(
       productId: entry.productId,
       warehouseId: entry.warehouseId,
       stockQty: entry.stockQty,
+      previousStockQty: entry.previousStockQty,
+      stockUpdatedAt: entry.stockUpdatedAt,
       binLocation: entry.binLocation,
       updatedAt: entry.updatedAt,
     },
@@ -539,6 +551,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               warehouseName: wh.name,
               warehouseCode: wh.code,
               stockQty: r.stockQty,
+              previousStockQty: r.previousStockQty,
+              stockUpdatedAt: r.stockUpdatedAt,
               binLocation: r.binLocation,
             };
           })
@@ -553,6 +567,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             warehouseName: wh.name,
             warehouseCode: wh.code,
             stockQty: prod.stockQty,
+            previousStockQty: prod.previousStockQty,
+            stockUpdatedAt: prod.stockUpdatedAt,
             binLocation: prod.binLocation,
           },
         ];
@@ -1117,12 +1133,15 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ok: false,
           createdCount: 0,
           updatedCount: 0,
+          stockUpdatedCount: 0,
           createdSuppliersCount: 0,
+          createdWarehousesCount: 0,
           error: 'ไม่พบคลังสินค้าที่ใช้งาน',
         };
       }
 
       const now = new Date().toISOString();
+      const today = getTodayDateString();
       const tempKeyToSupplierId = new Map<string, string>();
       const createdSuppliers: SupplierItem[] = input.newSuppliers.map((sup) => {
         const id = createId('sup');
@@ -1135,35 +1154,69 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
       });
 
+      const tempKeyToWarehouseId = new Map<string, string>();
+      const createdWarehouses: WarehouseLocation[] = (input.newWarehouses || []).map((wh) => {
+        const id = createId('wh');
+        tempKeyToWarehouseId.set(wh.tempKey, id);
+        return {
+          id,
+          inventoryId: effectiveInventoryId,
+          name: wh.name,
+          code: wh.code,
+          updatedAt: now,
+        };
+      });
+
+      const warehouseNameMap = new Map<string, string>();
+      for (const wh of warehouses) warehouseNameMap.set(wh.id, wh.name);
+      for (const wh of createdWarehouses) warehouseNameMap.set(wh.id, wh.name);
+
+      const newlyCreatedIds = new Set<string>();
+      const skuToProductId = new Map<string, string>();
       const createdProducts: ProductItem[] = input.toCreate.map((entry) => {
+        const id = createId('prd');
+        const cleanSku = entry.payload.sku.trim().toUpperCase();
+        newlyCreatedIds.add(id);
+        skuToProductId.set(cleanSku, id);
         const resolvedSupplierId = entry.supplierTempKey
           ? tempKeyToSupplierId.get(entry.supplierTempKey)
           : entry.payload.supplierId;
         return {
           ...entry.payload,
-          id: createId('prd'),
+          id,
           inventoryId: effectiveInventoryId,
-          sku: entry.payload.sku.trim().toUpperCase(),
+          sku: cleanSku,
           supplierId: resolvedSupplierId,
           updatedAt: now,
         };
       });
 
       const existingMap = new Map(products.map((p) => [p.id, p]));
-      const updatedProducts: ProductItem[] = [];
+      for (const p of products) {
+        skuToProductId.set(p.sku.trim().toUpperCase(), p.id);
+      }
+
+      const workingProducts = new Map<string, ProductItem>();
+      for (const p of createdProducts) workingProducts.set(p.id, p);
+
+      const updatedCatalogIds = new Set<string>();
       for (const entry of input.toUpdate) {
         const existing = existingMap.get(entry.productId);
         if (!existing) continue;
+        const hasCatalogChanges =
+          Object.keys(entry.patch).length > 0 || Boolean(entry.supplierTempKey);
         const resolvedSupplierId = entry.supplierTempKey
           ? tempKeyToSupplierId.get(entry.supplierTempKey)
           : entry.patch.supplierId !== undefined
           ? entry.patch.supplierId
           : existing.supplierId;
-        updatedProducts.push({
+        const nextProduct: ProductItem = {
           ...existing,
           ...entry.patch,
-          // Stock Integrity Lock: preserve stock, pricing, minStock, status, category, warehouse
+          // Preserve pricing, minStock, status, category, barcode, imageUrl
           stockQty: existing.stockQty,
+          previousStockQty: existing.previousStockQty,
+          stockUpdatedAt: existing.stockUpdatedAt,
           costPrice: existing.costPrice,
           sellingPrice: existing.sellingPrice,
           minStock: existing.minStock,
@@ -1174,8 +1227,220 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           status: existing.status,
           supplierId: resolvedSupplierId,
           updatedAt: now,
+        };
+        if (hasCatalogChanges) {
+          updatedCatalogIds.add(existing.id);
+          workingProducts.set(existing.id, nextProduct);
+        }
+      }
+
+      // Apply multi-location stock updates (shifting latest -> previous)
+      const stockInputs = input.stockUpdates || [];
+      const pwsKey = (productId: string, warehouseId: string) => `${productId}::${warehouseId}`;
+      const existingPwsMap = new Map<string, ProductWarehouseStock>();
+      const existingPwsByProduct = new Map<string, ProductWarehouseStock[]>();
+      for (const row of store.warehouseStocks || []) {
+        if (row.inventoryId !== effectiveInventoryId) continue;
+        existingPwsMap.set(pwsKey(row.productId, row.warehouseId), row);
+        const list = existingPwsByProduct.get(row.productId);
+        if (list) list.push(row);
+        else existingPwsByProduct.set(row.productId, [row]);
+      }
+
+      const upsertedPwsMap = new Map<string, ProductWarehouseStock>();
+      const beforeTotalByProductId = new Map<string, number>();
+      const whTouchedProductIds = new Set<string>();
+      const overallCountByProductId = new Map<string, number>();
+      const stockTouchedProductIds = new Set<string>();
+      const generatedMovements: StockMovement[] = [];
+
+      for (const upd of stockInputs) {
+        const cleanSku = upd.sku.trim().toUpperCase();
+        const productId = upd.productId || skuToProductId.get(cleanSku);
+        if (!productId) continue;
+
+        const baseProd = workingProducts.get(productId) || existingMap.get(productId);
+        if (!baseProd) continue;
+        const isNewProd = newlyCreatedIds.has(productId);
+
+        if (!beforeTotalByProductId.has(productId)) {
+          beforeTotalByProductId.set(productId, isNewProd ? 0 : baseProd.stockQty);
+        }
+
+        const resolvedWhId = upd.warehouseTempKey
+          ? tempKeyToWarehouseId.get(upd.warehouseTempKey)
+          : upd.warehouseId;
+
+        stockTouchedProductIds.add(productId);
+
+        if (resolvedWhId) {
+          whTouchedProductIds.add(productId);
+
+          // Seed existing legacy single-warehouse stock before splitting into multi-warehouse rows
+          if (!isNewProd && baseProd.warehouseId && baseProd.stockQty !== 0) {
+            const existingRows = existingPwsByProduct.get(productId) || [];
+            const alreadySeeded = Array.from(upsertedPwsMap.values()).some(
+              (r) => r.productId === productId
+            );
+            if (existingRows.length === 0 && !alreadySeeded) {
+              const seedKey = pwsKey(productId, baseProd.warehouseId);
+              const seedRow: ProductWarehouseStock = {
+                id: createId('pws'),
+                inventoryId: effectiveInventoryId,
+                productId,
+                warehouseId: baseProd.warehouseId,
+                stockQty: baseProd.stockQty,
+                previousStockQty: baseProd.previousStockQty,
+                stockUpdatedAt: baseProd.stockUpdatedAt,
+                binLocation: baseProd.binLocation,
+                updatedAt: now,
+              };
+              existingPwsMap.set(seedKey, seedRow);
+              existingPwsByProduct.set(productId, [seedRow]);
+              upsertedPwsMap.set(seedKey, seedRow);
+            }
+          }
+
+          const key = pwsKey(productId, resolvedWhId);
+          const currentRow = upsertedPwsMap.get(key) || existingPwsMap.get(key);
+          const prevWhQty = currentRow ? currentRow.stockQty : 0;
+
+          const nextRow: ProductWarehouseStock = {
+            id: currentRow?.id || createId('pws'),
+            inventoryId: effectiveInventoryId,
+            productId,
+            warehouseId: resolvedWhId,
+            stockQty: upd.countedQty,
+            previousStockQty: isNewProd ? undefined : prevWhQty,
+            stockUpdatedAt: now,
+            binLocation: currentRow?.binLocation ?? baseProd.binLocation,
+            updatedAt: now,
+          };
+          upsertedPwsMap.set(key, nextRow);
+
+          const currentProduct = workingProducts.get(productId) || baseProd;
+          if (!currentProduct.warehouseId) {
+            workingProducts.set(productId, { ...currentProduct, warehouseId: resolvedWhId });
+          }
+
+          if (input.recordMovements) {
+            const delta = upd.countedQty - prevWhQty;
+            const whLabel = warehouseNameMap.get(resolvedWhId);
+            if (isNewProd && upd.countedQty > 0) {
+              generatedMovements.push({
+                id: createId('mov'),
+                inventoryId: effectiveInventoryId,
+                productId,
+                warehouseId: resolvedWhId,
+                type: 'IN',
+                quantityChange: upd.countedQty,
+                beforeQty: 0,
+                afterQty: upd.countedQty,
+                referenceNo: `EXCEL-${today}`,
+                note: `ยอดตั้งต้นจาก Excel${whLabel ? ` (${whLabel})` : ''}`,
+                movementDate: today,
+                createdBy: currentUsername,
+                createdAt: now,
+              });
+            } else if (!isNewProd && delta !== 0) {
+              generatedMovements.push({
+                id: createId('mov'),
+                inventoryId: effectiveInventoryId,
+                productId,
+                warehouseId: resolvedWhId,
+                type: 'ADJUST',
+                quantityChange: delta,
+                beforeQty: prevWhQty,
+                afterQty: upd.countedQty,
+                referenceNo: `EXCEL-${today}`,
+                note: `อัพเดทสต็อกนับใหม่จาก Excel${whLabel ? ` (${whLabel})` : ''}`,
+                movementDate: today,
+                createdBy: currentUsername,
+                createdAt: now,
+              });
+            }
+          }
+        } else {
+          overallCountByProductId.set(productId, upd.countedQty);
+          if (input.recordMovements) {
+            const prevTotal = isNewProd ? 0 : baseProd.stockQty;
+            const delta = upd.countedQty - prevTotal;
+            if (isNewProd && upd.countedQty > 0) {
+              generatedMovements.push({
+                id: createId('mov'),
+                inventoryId: effectiveInventoryId,
+                productId,
+                type: 'IN',
+                quantityChange: upd.countedQty,
+                beforeQty: 0,
+                afterQty: upd.countedQty,
+                referenceNo: `EXCEL-${today}`,
+                note: 'ยอดตั้งต้นจาก Excel',
+                movementDate: today,
+                createdBy: currentUsername,
+                createdAt: now,
+              });
+            } else if (!isNewProd && delta !== 0) {
+              generatedMovements.push({
+                id: createId('mov'),
+                inventoryId: effectiveInventoryId,
+                productId,
+                type: 'ADJUST',
+                quantityChange: delta,
+                beforeQty: prevTotal,
+                afterQty: upd.countedQty,
+                referenceNo: `EXCEL-${today}`,
+                note: 'อัพเดทสต็อกนับใหม่จาก Excel',
+                movementDate: today,
+                createdBy: currentUsername,
+                createdAt: now,
+              });
+            }
+          }
+        }
+      }
+
+      // Finalize totals & previousStockQty on every stock-touched product
+      for (const productId of stockTouchedProductIds) {
+        const currentProduct = workingProducts.get(productId) || existingMap.get(productId);
+        if (!currentProduct) continue;
+        const isNewProd = newlyCreatedIds.has(productId);
+        const beforeTotal = beforeTotalByProductId.get(productId) ?? 0;
+
+        let newTotal = currentProduct.stockQty;
+        if (whTouchedProductIds.has(productId)) {
+          const mergedWhMap = new Map<string, number>();
+          for (const r of existingPwsByProduct.get(productId) || []) {
+            mergedWhMap.set(r.warehouseId, r.stockQty);
+          }
+          for (const r of upsertedPwsMap.values()) {
+            if (r.productId === productId) {
+              mergedWhMap.set(r.warehouseId, r.stockQty);
+            }
+          }
+          newTotal = 0;
+          for (const qty of mergedWhMap.values()) newTotal += qty;
+        } else if (overallCountByProductId.has(productId)) {
+          newTotal = overallCountByProductId.get(productId)!;
+        }
+
+        workingProducts.set(productId, {
+          ...currentProduct,
+          stockQty: newTotal,
+          previousStockQty: isNewProd ? undefined : beforeTotal,
+          stockUpdatedAt: now,
+          updatedAt: now,
         });
       }
+
+      const finalCreatedProducts = createdProducts.map((p) => workingProducts.get(p.id) || p);
+      const finalUpdatedProducts = Array.from(workingProducts.values()).filter(
+        (p) => !newlyCreatedIds.has(p.id)
+      );
+      const finalUpsertedPws = Array.from(upsertedPwsMap.values());
+      const allProductUpserts = [...finalCreatedProducts, ...finalUpdatedProducts];
+
+      let schemaOutdated = false;
 
       if (authUser && supabase) {
         setSyncStatus('syncing');
@@ -1192,13 +1457,34 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ok: false,
               createdCount: 0,
               updatedCount: 0,
+              stockUpdatedCount: 0,
               createdSuppliersCount: 0,
+              createdWarehousesCount: 0,
               error: errMsg,
             };
           }
         }
 
-        const allProductUpserts = [...createdProducts, ...updatedProducts];
+        if (createdWarehouses.length > 0) {
+          const whRes = await bulkUpsertWarehousesInDb(createdWarehouses, (done, total) => {
+            input.onProgress?.({ phase: 'warehouses', done, total });
+          });
+          if (!whRes.ok) {
+            setSyncStatus('error');
+            const errMsg = whRes.error || 'เกิดข้อผิดพลาด';
+            showToast(`สร้างจุดจัดเก็บใหม่ไม่สำเร็จ: ${errMsg}`, 'error');
+            return {
+              ok: false,
+              createdCount: 0,
+              updatedCount: 0,
+              stockUpdatedCount: 0,
+              createdSuppliersCount: 0,
+              createdWarehousesCount: 0,
+              error: errMsg,
+            };
+          }
+        }
+
         if (allProductUpserts.length > 0) {
           const prodRes = await bulkUpsertProductsInDb(allProductUpserts, (done, total) => {
             input.onProgress?.({ phase: 'products', done, total });
@@ -1212,47 +1498,124 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ok: false,
               createdCount: 0,
               updatedCount: 0,
+              stockUpdatedCount: 0,
               createdSuppliersCount: 0,
+              createdWarehousesCount: 0,
               error: errMsg,
             };
           }
+          if (prodRes.schemaOutdated) schemaOutdated = true;
+        }
+
+        if (finalUpsertedPws.length > 0) {
+          const pwsRes = await bulkUpsertWarehouseStocksInDb(finalUpsertedPws, (done, total) => {
+            input.onProgress?.({ phase: 'stocks', done, total });
+          });
+          if (!pwsRes.ok) {
+            setSyncStatus('error');
+            const errMsg = pwsRes.error || 'เกิดข้อผิดพลาด';
+            showToast(`อัพเดทสต็อกแยกจุดจัดเก็บไม่สำเร็จ: ${errMsg}`, 'error');
+            void syncFromSupabase(authUser);
+            return {
+              ok: false,
+              createdCount: 0,
+              updatedCount: 0,
+              stockUpdatedCount: 0,
+              createdSuppliersCount: 0,
+              createdWarehousesCount: 0,
+              error: errMsg,
+            };
+          }
+          if (pwsRes.schemaOutdated) schemaOutdated = true;
+        }
+
+        if (generatedMovements.length > 0) {
+          // Best-effort audit log insert
+          void bulkInsertStockMovementsInDb(generatedMovements);
         }
 
         setSyncStatus('synced');
       }
 
-      const updatedById = new Map(updatedProducts.map((p) => [p.id, p]));
-      commitStore((prev) => ({
-        ...prev,
-        suppliers:
-          createdSuppliers.length > 0
-            ? [...createdSuppliers, ...prev.suppliers]
-            : prev.suppliers,
-        products: [
-          ...createdProducts,
-          ...prev.products.map((p) => updatedById.get(p.id) || p),
-        ],
-      }));
+      const updatedById = new Map(finalUpdatedProducts.map((p) => [p.id, p]));
+      commitStore((prev) => {
+        let nextWs = prev.warehouseStocks || [];
+        for (const row of finalUpsertedPws) {
+          const idx = nextWs.findIndex(
+            (existing) =>
+              existing.productId === row.productId && existing.warehouseId === row.warehouseId
+          );
+          if (idx >= 0) {
+            nextWs = nextWs.map((existing, i) => (i === idx ? row : existing));
+          } else {
+            nextWs = [...nextWs, row];
+          }
+        }
+        return {
+          ...prev,
+          suppliers:
+            createdSuppliers.length > 0
+              ? [...createdSuppliers, ...prev.suppliers]
+              : prev.suppliers,
+          warehouses:
+            createdWarehouses.length > 0
+              ? [...createdWarehouses, ...prev.warehouses]
+              : prev.warehouses,
+          products: [
+            ...finalCreatedProducts,
+            ...prev.products.map((p) => updatedById.get(p.id) || p),
+          ],
+          warehouseStocks: nextWs,
+          movements:
+            generatedMovements.length > 0
+              ? [...generatedMovements, ...prev.movements]
+              : prev.movements,
+        };
+      });
 
+      const updatedCount = new Set([...updatedCatalogIds, ...Array.from(stockTouchedProductIds).filter((id) => !newlyCreatedIds.has(id))]).size;
       const parts: string[] = [];
-      if (createdProducts.length > 0) parts.push(`เพิ่มใหม่ ${createdProducts.length} รายการ`);
-      if (updatedProducts.length > 0) parts.push(`อัพเดท ${updatedProducts.length} รายการ`);
+      if (finalCreatedProducts.length > 0) parts.push(`เพิ่มใหม่ ${finalCreatedProducts.length} รายการ`);
+      if (updatedCount > 0) parts.push(`อัพเดท ${updatedCount} รายการ`);
+      if (stockInputs.length > 0) parts.push(`สต็อกนับใหม่ ${stockInputs.length} จุด`);
       if (createdSuppliers.length > 0) parts.push(`ซัพพลายเออร์ใหม่ ${createdSuppliers.length} ราย`);
-      showToast(
-        parts.length > 0
-          ? `นำเข้าสินค้าสำเร็จ: ${parts.join(', ')}`
-          : 'ไม่มีรายการสินค้าที่ต้องนำเข้า',
-        'success'
-      );
+      if (createdWarehouses.length > 0) parts.push(`จุดจัดเก็บใหม่ ${createdWarehouses.length} จุด`);
+
+      if (schemaOutdated) {
+        showToast(
+          `นำเข้าสำเร็จ (${parts.join(', ')}) แต่กรุณารัน npm run db:push เพื่อบันทึกประวัติสต็อกเดิมถาวร`,
+          'warning'
+        );
+      } else {
+        showToast(
+          parts.length > 0
+            ? `นำเข้าสินค้าสำเร็จ: ${parts.join(', ')}`
+            : 'ไม่มีรายการสินค้าที่ต้องนำเข้า',
+          'success'
+        );
+      }
 
       return {
         ok: true,
-        createdCount: createdProducts.length,
-        updatedCount: updatedProducts.length,
+        createdCount: finalCreatedProducts.length,
+        updatedCount,
+        stockUpdatedCount: stockInputs.length,
         createdSuppliersCount: createdSuppliers.length,
+        createdWarehousesCount: createdWarehouses.length,
+        schemaOutdated,
       };
     },
-    [authUser, commitStore, effectiveInventoryId, products, showToast, syncFromSupabase]
+    [
+      authUser,
+      commitStore,
+      currentUsername,
+      effectiveInventoryId,
+      products,
+      showToast,
+      store.warehouseStocks,
+      syncFromSupabase,
+      warehouses,
+    ]
   );
 
   // Stock Movement Recording (True Multi-Warehouse Stock Ledger)
@@ -1516,7 +1879,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       commitStore((prev) => {
         let nextWs = prev.warehouseStocks || [];
-        const updatedTotals = new Map<string, number>();
+        const updatedTotals = new Map<string, { prevQty: number; nextQty: number }>();
 
         for (const line of changedLines) {
           const prod = prev.products.find((p) => p.id === line.productId);
@@ -1531,6 +1894,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 productId: prod.id,
                 warehouseId: prod.warehouseId,
                 stockQty: prod.stockQty,
+                previousStockQty: prod.previousStockQty,
+                stockUpdatedAt: prod.stockUpdatedAt,
                 binLocation: prod.binLocation,
                 updatedAt: now,
               });
@@ -1538,31 +1903,41 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             const existingRow = nextWs.find(
               (ws) => ws.productId === prod.id && ws.warehouseId === targetWhId
             );
-            const nextQty = input.warehouseId
-              ? line.countedQty
-              : (existingRow ? existingRow.stockQty : 0) + line.variance;
+            const prevWhQty = existingRow ? existingRow.stockQty : 0;
+            const nextQty = input.warehouseId ? line.countedQty : prevWhQty + line.variance;
             nextWs = upsertWarehouseStockRow(nextWs, {
               inventoryId: effectiveInventoryId,
               productId: prod.id,
               warehouseId: targetWhId,
               stockQty: nextQty,
+              previousStockQty: prevWhQty,
+              stockUpdatedAt: now,
               updatedAt: now,
             });
             const totalAfter = nextWs
               .filter((ws) => ws.productId === prod.id)
               .reduce((sum, ws) => sum + ws.stockQty, 0);
-            updatedTotals.set(prod.id, totalAfter);
+            updatedTotals.set(prod.id, { prevQty: prod.stockQty, nextQty: totalAfter });
           } else {
-            updatedTotals.set(prod.id, line.countedQty);
+            updatedTotals.set(prod.id, { prevQty: prod.stockQty, nextQty: line.countedQty });
           }
         }
 
         return {
           ...prev,
           warehouseStocks: nextWs,
-          products: prev.products.map((p) =>
-            updatedTotals.has(p.id) ? { ...p, stockQty: updatedTotals.get(p.id)!, updatedAt: now } : p
-          ),
+          products: prev.products.map((p) => {
+            const entry = updatedTotals.get(p.id);
+            return entry
+              ? {
+                  ...p,
+                  previousStockQty: entry.prevQty,
+                  stockQty: entry.nextQty,
+                  stockUpdatedAt: now,
+                  updatedAt: now,
+                }
+              : p;
+          }),
           movements: [...adjustMovements, ...prev.movements],
           stockCounts: [countRecord, ...prev.stockCounts],
         };

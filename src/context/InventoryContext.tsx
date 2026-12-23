@@ -41,13 +41,22 @@ export interface InviteActionResult {
 export type ToastVariant = 'success' | 'error' | 'warning' | 'info';
 
 export interface BulkImportProgress {
-  phase: 'suppliers' | 'products';
+  phase: 'suppliers' | 'warehouses' | 'products' | 'stocks';
   done: number;
   total: number;
 }
 
+export interface BulkImportStockUpdateInput {
+  sku: string;
+  productId?: string;
+  warehouseId?: string;
+  warehouseTempKey?: string;
+  countedQty: number;
+}
+
 export interface BulkImportProductsInput {
   newSuppliers: Array<{ tempKey: string; name: string }>;
+  newWarehouses?: Array<{ tempKey: string; name: string; code: string }>;
   toCreate: Array<{
     payload: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'>;
     supplierTempKey?: string;
@@ -59,6 +68,8 @@ export interface BulkImportProductsInput {
     >;
     supplierTempKey?: string;
   }>;
+  stockUpdates?: BulkImportStockUpdateInput[];
+  recordMovements?: boolean;
   onProgress?: (progress: BulkImportProgress) => void;
 }
 
@@ -66,7 +77,10 @@ export interface BulkImportProductsResult {
   ok: boolean;
   createdCount: number;
   updatedCount: number;
+  stockUpdatedCount: number;
   createdSuppliersCount: number;
+  createdWarehousesCount: number;
+  schemaOutdated?: boolean;
   error?: string;
 }
 
@@ -97,6 +111,8 @@ export interface InventoryContextValue {
     warehouseName: string;
     warehouseCode: string;
     stockQty: number;
+    previousStockQty?: number;
+    stockUpdatedAt?: string;
     binLocation?: string;
   }>;
   movements: StockMovement[];
