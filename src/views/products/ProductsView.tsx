@@ -4,6 +4,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CheckSquare,
   Download,
   FileSpreadsheet,
   Loader2,
@@ -13,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
@@ -187,10 +189,13 @@ export const ProductsView: React.FC = () => {
   const [quickNote, setQuickNote] = useState('');
 
   // Multi-select & Bulk Delete State
+  const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const lastSelectedIndexRef = useRef<number | null>(null);
   const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
+
+  const showSelection = canManage && selectionMode;
 
   // Delete Confirmation Dialog
   const [deleteTarget, setDeleteTarget] = useState<DeleteDialogPayload | null>(null);
@@ -201,6 +206,7 @@ export const ProductsView: React.FC = () => {
   const exportAction = useActionLoading();
 
   useEffect(() => {
+    setSelectionMode(false);
     setSelectedIds(new Set());
     lastSelectedIndexRef.current = null;
   }, [activeInventoryId]);
@@ -217,7 +223,7 @@ export const ProductsView: React.FC = () => {
     if (selectAllCheckboxRef.current) {
       selectAllCheckboxRef.current.indeterminate = someOnPageSelected;
     }
-  }, [someOnPageSelected]);
+  }, [someOnPageSelected, showSelection]);
 
   const toggleSelectOne = useCallback(
     (id: string, index: number, shiftKey: boolean) => {
@@ -262,6 +268,40 @@ export const ProductsView: React.FC = () => {
     setSelectedIds(new Set());
     lastSelectedIndexRef.current = null;
   }, []);
+
+  const exitSelectionMode = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    lastSelectedIndexRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (
+      !selectionMode ||
+      modalOpen ||
+      quickAdjust ||
+      importModalOpen ||
+      deleteTarget ||
+      bulkDeleteOpen
+    ) {
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        exitSelectionMode();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    selectionMode,
+    modalOpen,
+    quickAdjust,
+    importModalOpen,
+    deleteTarget,
+    bulkDeleteOpen,
+    exitSelectionMode,
+  ]);
 
   const bulkDeletePayload = useMemo<DeleteDialogPayload | null>(() => {
     if (!bulkDeleteOpen || selectedIds.size === 0) return null;
@@ -316,7 +356,10 @@ export const ProductsView: React.FC = () => {
     setModalOpen(true);
   }, [canManage, categories, warehouses, suppliers]);
 
-  useHotkeyN(!modalOpen && !quickAdjust && !importModalOpen && canManage, openCreateModal);
+  useHotkeyN(
+    !modalOpen && !quickAdjust && !importModalOpen && !selectionMode && canManage,
+    openCreateModal
+  );
 
   const openEditModal = (item: ProductItem) => {
     setEditing(item);
@@ -557,24 +600,54 @@ export const ProductsView: React.FC = () => {
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {STATUS_FILTERS.map((tab) => {
-            const active = filterStatus === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterStatus(tab.id)}
-                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-(--text-primary) text-(--text-inverse)'
-                    : 'bg-(--bg-subtle) text-(--text-secondary) hover:bg-(--bg-hover)'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {STATUS_FILTERS.map((tab) => {
+              const active = filterStatus === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterStatus(tab.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-(--text-primary) text-(--text-inverse)'
+                      : 'bg-(--bg-subtle) text-(--text-secondary) hover:bg-(--bg-hover)'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {canManage && !isInitialLoading && items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (selectionMode) exitSelectionMode();
+                else setSelectionMode(true);
+              }}
+              aria-pressed={selectionMode}
+              className={
+                selectionMode
+                  ? 'px-2.5 py-1 rounded-md text-xs font-medium bg-(--text-primary) text-(--text-inverse) inline-flex items-center gap-1.5 transition-colors'
+                  : 'ks-btn-secondary px-2.5 py-1 text-xs inline-flex items-center gap-1.5'
+              }
+            >
+              {selectionMode ? (
+                <>
+                  <X size={13} />
+                  ออกจากโหมดเลือก
+                </>
+              ) : (
+                <>
+                  <CheckSquare size={13} />
+                  เลือกหลายรายการ
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -657,36 +730,64 @@ export const ProductsView: React.FC = () => {
         )
       ) : (
         <>
-          {/* Bulk Selection Toolbar */}
-          {canManage && selectedIds.size > 0 && (
+          {/* Bulk Selection Action Bar */}
+          {showSelection && (
             <div className="ks-card flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-2.5 bg-(--bg-subtle) border-(--border-strong)">
               <div className="flex items-center gap-3 flex-wrap text-xs">
-                <span className="font-semibold text-(--text-primary) font-mono-num">
-                  เลือกแล้ว {formatNumber(selectedIds.size)} รายการ
-                </span>
-                {!allOnPageSelected && pageItemIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={toggleSelectAllOnPage}
-                    className="text-(--pastel-slate-text) hover:underline font-medium"
-                  >
-                    เลือกทั้งหน้านี้ ({formatNumber(pageItemIds.length)})
-                  </button>
+                {selectedIds.size > 0 ? (
+                  <>
+                    <span className="font-semibold text-(--text-primary) font-mono-num">
+                      เลือกแล้ว {formatNumber(selectedIds.size)} รายการ
+                    </span>
+                    {!allOnPageSelected && pageItemIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllOnPage}
+                        className="text-(--pastel-slate-text) hover:underline font-medium"
+                      >
+                        เลือกทั้งหน้านี้ ({formatNumber(pageItemIds.length)})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={clearSelection}
+                      className="text-(--text-muted) hover:text-(--text-primary) underline-offset-2 hover:underline"
+                    >
+                      ล้างการเลือก
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-(--text-secondary)">
+                      โหมดเลือกหลายรายการ · คลิกที่แถวหรือช่องทำเครื่องหมายเพื่อเลือก (กด{' '}
+                      <kbd className="ks-kbd">Shift</kbd> เลือกเป็นช่วง)
+                    </span>
+                    {pageItemIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllOnPage}
+                        className="text-(--pastel-slate-text) hover:underline font-medium"
+                      >
+                        เลือกทั้งหน้านี้ ({formatNumber(pageItemIds.length)})
+                      </button>
+                    )}
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={clearSelection}
-                  className="text-(--text-muted) hover:text-(--text-primary) underline-offset-2 hover:underline"
-                >
-                  ยกเลิกการเลือก
-                </button>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={bulkDeleteAction.loading}
+                  onClick={exitSelectionMode}
+                  className="ks-btn-secondary px-3 py-1.5 text-xs disabled:opacity-50"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkDeleteAction.loading || selectedIds.size === 0}
                   onClick={() => setBulkDeleteOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed"
                   style={{
                     backgroundColor: 'var(--bar-rose)',
                     color: '#ffffff',
@@ -703,7 +804,7 @@ export const ProductsView: React.FC = () => {
           {viewMode === 'table' && (
             <DataTable
               headerLeading={
-                canManage ? (
+                showSelection ? (
                   <input
                     ref={selectAllCheckboxRef}
                     type="checkbox"
@@ -744,11 +845,29 @@ export const ProductsView: React.FC = () => {
                 return (
                   <tr
                     key={item.id}
+                    onClick={
+                      showSelection
+                        ? (e) => {
+                            if (
+                              (e.target as HTMLElement).closest(
+                                'button, input, a, select, label'
+                              )
+                            ) {
+                              return;
+                            }
+                            toggleSelectOne(item.id, idx, e.shiftKey);
+                          }
+                        : undefined
+                    }
                     className={`transition-colors ${
-                      isSelected ? 'bg-(--bg-subtle)' : 'hover:bg-(--bg-subtle)'
+                      showSelection ? 'cursor-pointer select-none' : ''
+                    } ${
+                      showSelection && isSelected
+                        ? 'bg-(--bg-subtle)'
+                        : 'hover:bg-(--bg-subtle)'
                     }`}
                   >
-                    {canManage && (
+                    {showSelection && (
                       <td className="w-10 pl-4 pr-1 py-3 align-middle">
                         <input
                           type="checkbox"
@@ -763,7 +882,7 @@ export const ProductsView: React.FC = () => {
                         />
                       </td>
                     )}
-                    <td className={`${canManage ? 'px-3' : 'px-4'} py-3`}>
+                    <td className={`${showSelection ? 'px-3' : 'px-4'} py-3`}>
                       <div className="font-medium text-(--text-primary)">{item.name}</div>
                       <div className="text-[11.5px] font-mono-num text-(--text-muted)">
                         {item.sku}
@@ -937,14 +1056,32 @@ export const ProductsView: React.FC = () => {
               return (
                 <div
                   key={item.id}
+                  onClick={
+                    showSelection
+                      ? (e) => {
+                          if (
+                            (e.target as HTMLElement).closest(
+                              'button, input, a, select, label'
+                            )
+                          ) {
+                            return;
+                          }
+                          toggleSelectOne(item.id, idx, e.shiftKey);
+                        }
+                      : undefined
+                  }
                   className={`ks-card ks-card-interactive p-4 flex flex-col justify-between gap-3 ${
-                    isSelected ? 'ring-1 ring-(--text-primary)/40 bg-(--bg-subtle)/40' : ''
+                    showSelection ? 'cursor-pointer select-none' : ''
+                  } ${
+                    showSelection && isSelected
+                      ? 'ring-1 ring-(--text-primary)/40 bg-(--bg-subtle)/40'
+                      : ''
                   }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        {canManage && (
+                        {showSelection && (
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -1505,7 +1642,7 @@ export const ProductsView: React.FC = () => {
           await bulkDeleteAction.run(async () => {
             const res = await deleteProducts(Array.from(selectedIds));
             if (res.ok) {
-              clearSelection();
+              exitSelectionMode();
               setBulkDeleteOpen(false);
             }
           });
