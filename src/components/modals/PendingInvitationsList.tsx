@@ -30,6 +30,10 @@ export const PendingInvitationsList: React.FC = () => {
   return (
     <div className="space-y-2.5 pb-4 border-b border-(--border-hairline)">
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-(--pastel-sage-text)">
+        <span aria-hidden="true" className="relative flex h-2 w-2 shrink-0">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-(--bar-rose) opacity-75" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-(--bar-rose)" />
+        </span>
         <MailCheck size={13} />
         คำเชิญที่รอคุณตอบรับ ({myPendingInvitations.length})
       </div>

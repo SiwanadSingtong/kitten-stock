@@ -206,6 +206,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
   };
 
   const roleBadge = currentMembership ? ROLE_META[currentMembership.role] : null;
+  const pendingInviteCount = myPendingInvitations.length;
+  const hasPendingInvites = pendingInviteCount > 0;
 
   return (
     <TooltipProvider delayDuration={180}>
@@ -282,8 +284,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
         <div data-tour="inventory-switcher" className={collapsed ? 'px-2.5 mb-2' : 'px-3.5 mb-2'}>
           <Tooltip
             content={
-              myPendingInvitations.length > 0
-                ? `เลือกคลังสินค้า (${activeInventory?.name || '-'}) · มี ${myPendingInvitations.length} คำเชิญรอตอบรับ`
+              hasPendingInvites
+                ? `เลือกคลังสินค้า (${activeInventory?.name || '-'}) · มี ${pendingInviteCount} คำเชิญรอตอบรับ`
                 : `เลือกคลังสินค้า (${activeInventory?.name || '-'})`
             }
             side="right"
@@ -293,9 +295,14 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
             <button
               type="button"
               onClick={() => setInventorySwitcherOpen(true)}
-              className={`relative w-full flex items-center rounded-lg border border-(--border-hairline) bg-(--bg-subtle) hover:border-(--border-strong) transition-colors text-left ${
-                collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-2.5 py-2'
-              }`}
+              aria-label={
+                hasPendingInvites
+                  ? `เลือกคลังสินค้า (${activeInventory?.name || '-'}) มี ${pendingInviteCount} คำเชิญรอตอบรับ`
+                  : `เลือกคลังสินค้า (${activeInventory?.name || '-'})`
+              }
+              className={`relative w-full flex items-center rounded-lg border bg-(--bg-subtle) hover:border-(--border-strong) transition-colors text-left ${
+                hasPendingInvites ? 'border-(--bar-rose)/45' : 'border-(--border-hairline)'
+              } ${collapsed ? 'justify-center p-2' : 'justify-between gap-2 px-2.5 py-2'}`}
             >
               <span className="flex items-center gap-2 min-w-0">
                 <Building2 size={15} className="shrink-0 text-(--text-secondary)" />
@@ -313,17 +320,30 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
               </span>
               {!collapsed && (
                 <span className="flex items-center gap-1.5 shrink-0">
-                  {myPendingInvitations.length > 0 && (
+                  {hasPendingInvites && (
                     <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-(--pastel-rose-bg) px-1 text-[10px] font-mono-num font-bold text-(--pastel-rose-text)">
-                      {myPendingInvitations.length}
+                      {pendingInviteCount}
                     </span>
                   )}
                   <ChevronsUpDown size={13} className="text-(--text-muted)" />
                 </span>
               )}
-              {collapsed && myPendingInvitations.length > 0 && (
-                <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-(--pastel-rose-bg) px-1 text-[9.5px] font-mono-num font-bold text-(--pastel-rose-text) ring-2 ring-(--bg-surface)">
-                  {myPendingInvitations.length}
+              {!collapsed && hasPendingInvites && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 -right-1 flex h-2.5 w-2.5"
+                >
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-(--bar-rose) opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-(--bar-rose) ring-2 ring-(--bg-surface)" />
+                </span>
+              )}
+              {collapsed && hasPendingInvites && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-(--bar-rose) px-1 text-[9.5px] font-mono-num font-bold text-white ring-2 ring-(--bg-surface)"
+                >
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-(--bar-rose) opacity-60" />
+                  <span className="relative">{pendingInviteCount}</span>
                 </span>
               )}
             </button>
@@ -481,7 +501,14 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
           <button
             type="button"
             onClick={() => setInventorySwitcherOpen(true)}
-            className="flex items-center gap-2 min-w-0 rounded-md border border-(--border-hairline) bg-(--bg-subtle) px-2.5 py-1.5"
+            aria-label={
+              hasPendingInvites
+                ? `เลือกคลังสินค้า (${activeInventory?.name || '-'}) มี ${pendingInviteCount} คำเชิญรอตอบรับ`
+                : `เลือกคลังสินค้า (${activeInventory?.name || '-'})`
+            }
+            className={`relative flex items-center gap-2 min-w-0 rounded-md border bg-(--bg-subtle) px-2.5 py-1.5 transition-colors ${
+              hasPendingInvites ? 'border-(--bar-rose)/45' : 'border-(--border-hairline)'
+            }`}
           >
             <BrandLogo size={26} />
             <div className="min-w-0 text-left">
@@ -492,12 +519,21 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenSearch, children }) =>
                 {formatCompactCurrency(canViewCost ? totalCostValue : totalRetailValue)}
               </div>
             </div>
-            {myPendingInvitations.length > 0 && (
+            {hasPendingInvites && (
               <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-(--pastel-rose-bg) px-1 text-[10px] font-mono-num font-bold text-(--pastel-rose-text)">
-                {myPendingInvitations.length}
+                {pendingInviteCount}
               </span>
             )}
             <ChevronsUpDown size={13} className="shrink-0 text-(--text-muted)" />
+            {hasPendingInvites && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1 -right-1 flex h-2.5 w-2.5"
+              >
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-(--bar-rose) opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-(--bar-rose) ring-2 ring-(--bg-surface)" />
+              </span>
+            )}
           </button>
 
           <div className="flex items-center gap-0.5 shrink-0">
