@@ -4,8 +4,6 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
   Download,
   FileSpreadsheet,
   Loader2,
@@ -16,9 +14,10 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
+import { TablePagination } from '@/components/data-display/TablePagination';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
@@ -39,6 +38,7 @@ import {
   getTodayDateString,
   STOCK_HEALTH_META,
 } from '@/lib/format';
+import { getDefaultPageSize } from '@/lib/inventorySearchApi';
 import { canPerformAction } from '@/lib/permissions';
 import { exportProductsToExcel } from '@/lib/productExcel';
 import { useActionLoading } from '@/lib/useActionLoading';
@@ -47,8 +47,6 @@ import { useInventorySearch } from '@/lib/useInventorySearch';
 import { type FieldErrors, productFormSchema, validateWithSchema } from '@/schemas';
 import type { ProductItem, ProductStatus, ViewMode } from '@/types/inventory';
 import { ProductExcelImportModal } from '@/views/products/ProductExcelImportModal';
-
-const PAGE_SIZE = 50;
 
 const STATUS_FILTERS = [
   { id: 'all', label: 'ทั้งหมด' },
@@ -61,10 +59,12 @@ const STATUS_FILTERS = [
 export const ProductsView: React.FC = () => {
   const {
     activeInventory,
+    activeInventoryId,
     currentMembership,
     isInitialized,
     authLoading,
     syncStatus,
+    products,
     categories,
     warehouses,
     warehouseStocks,
@@ -73,6 +73,7 @@ export const ProductsView: React.FC = () => {
     getProductStockBreakdown,
     saveProduct,
     deleteProduct,
+    deleteProducts,
     saveCategory,
     saveWarehouse,
     saveSupplier,
@@ -86,18 +87,30 @@ export const ProductsView: React.FC = () => {
   const [filterWarehouse, setFilterWarehouse] = useState<string>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [currentPage, setCurrentPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState<number | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
-  const { items: rawItems, isLoading } = useInventorySearch<ProductItem>({
+  const effectivePageSize = userPageSize ?? getDefaultPageSize(products.length);
+
+  const {
+    items,
+    total,
+    totalPages,
+    page: serverPage,
+    hasData,
+    isLoading,
+  } = useInventorySearch<ProductItem>({
     scope: 'products',
     query,
     category: filterCat,
     status: filterStatus,
-    limit: 10_000,
+    warehouse: filterWarehouse,
+    page: currentPage,
+    limit: effectivePageSize,
   });
 
   const isInitialLoading =
-    !isInitialized || authLoading || ((isLoading || syncStatus === 'syncing') && rawItems.length === 0);
+    !isInitialized || authLoading || (!hasData && isLoading) || (syncStatus === 'syncing' && total === 0 && products.length === 0);
   const isRefreshing = !isInitialLoading && (isLoading || syncStatus === 'syncing');
 
   const pwsByProductAndWh = useMemo(() => {
@@ -108,25 +121,16 @@ export const ProductsView: React.FC = () => {
     return map;
   }, [warehouseStocks]);
 
-  const items = useMemo(() => {
-    if (filterWarehouse === 'all') return rawItems;
-    return rawItems.filter(
-      (p) =>
-        pwsByProductAndWh.has(`${p.id}::${filterWarehouse}`) || p.warehouseId === filterWarehouse
-    );
-  }, [rawItems, filterWarehouse, pwsByProductAndWh]);
+  useEffect(() => {
+    setUserPageSize(null);
+    setCurrentPage(1);
+  }, [activeInventoryId]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, filterStatus, filterCat, filterWarehouse, items.length]);
+  }, [query, filterStatus, filterCat, filterWarehouse, effectivePageSize]);
 
-  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
-  const pageStart = (safePage - 1) * PAGE_SIZE;
-  const pagedItems = useMemo(
-    () => items.slice(pageStart, pageStart + PAGE_SIZE),
-    [items, pageStart]
-  );
+  const safePage = total === 0 ? 1 : Math.min(serverPage, totalPages);
 
   const getDisplayStock = useCallback(
     (item: ProductItem) => {
@@ -182,12 +186,103 @@ export const ProductsView: React.FC = () => {
   const [quickQtyError, setQuickQtyError] = useState('');
   const [quickNote, setQuickNote] = useState('');
 
+  // Multi-select & Bulk Delete State
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const lastSelectedIndexRef = useRef<number | null>(null);
+  const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
+
   // Delete Confirmation Dialog
   const [deleteTarget, setDeleteTarget] = useState<DeleteDialogPayload | null>(null);
   const saveAction = useActionLoading();
   const quickAction = useActionLoading();
   const deleteAction = useActionLoading();
+  const bulkDeleteAction = useActionLoading();
   const exportAction = useActionLoading();
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+    lastSelectedIndexRef.current = null;
+  }, [activeInventoryId]);
+
+  const pageItemIds = useMemo(() => items.map((p) => p.id), [items]);
+  const selectedOnPageCount = useMemo(
+    () => pageItemIds.filter((id) => selectedIds.has(id)).length,
+    [pageItemIds, selectedIds]
+  );
+  const allOnPageSelected = pageItemIds.length > 0 && selectedOnPageCount === pageItemIds.length;
+  const someOnPageSelected = selectedOnPageCount > 0 && !allOnPageSelected;
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = someOnPageSelected;
+    }
+  }, [someOnPageSelected]);
+
+  const toggleSelectOne = useCallback(
+    (id: string, index: number, shiftKey: boolean) => {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (shiftKey && lastSelectedIndexRef.current !== null && pageItemIds.length > 0) {
+          const start = Math.min(lastSelectedIndexRef.current, index);
+          const end = Math.max(lastSelectedIndexRef.current, index);
+          const shouldSelect = !prev.has(id);
+          for (let i = start; i <= end; i++) {
+            const targetId = pageItemIds[i];
+            if (!targetId) continue;
+            if (shouldSelect) next.add(targetId);
+            else next.delete(targetId);
+          }
+        } else if (next.has(id)) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+        return next;
+      });
+      lastSelectedIndexRef.current = index;
+    },
+    [pageItemIds]
+  );
+
+  const toggleSelectAllOnPage = useCallback(() => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allOnPageSelected) {
+        for (const id of pageItemIds) next.delete(id);
+      } else {
+        for (const id of pageItemIds) next.add(id);
+      }
+      return next;
+    });
+    lastSelectedIndexRef.current = null;
+  }, [allOnPageSelected, pageItemIds]);
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+    lastSelectedIndexRef.current = null;
+  }, []);
+
+  const bulkDeletePayload = useMemo<DeleteDialogPayload | null>(() => {
+    if (!bulkDeleteOpen || selectedIds.size === 0) return null;
+    const prodNameMap = new Map(products.map((p) => [p.id, p.name]));
+    const selectedList = Array.from(selectedIds);
+    const previewNames = selectedList
+      .slice(0, 3)
+      .map((id) => prodNameMap.get(id) || id)
+      .join(', ');
+    const remaining = selectedList.length - 3;
+    return {
+      id: '__bulk__',
+      name: `${selectedList.length} รายการ`,
+      title: `ยืนยันการลบสินค้า ${formatNumber(selectedList.length)} รายการ`,
+      description: `คุณต้องการลบสินค้า ${previewNames}${
+        remaining > 0 ? ` และอีก ${formatNumber(remaining)} รายการ` : ''
+      } ใช่หรือไม่?`,
+      warning: `สินค้าทั้ง ${formatNumber(selectedList.length)} รายการและยอดสต็อกแยกจุดจัดเก็บที่เกี่ยวข้องจะถูกลบออกจากคลังนี้อย่างถาวร`,
+      confirmLabel: `ลบ ${formatNumber(selectedList.length)} รายการ`,
+    };
+  }, [bulkDeleteOpen, selectedIds, products]);
 
   const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT' | 'ADJUST') => {
     setQuickQty('');
@@ -310,12 +405,44 @@ export const ProductsView: React.FC = () => {
   const handleExportExcel = async () => {
     await exportAction.run(async () => {
       try {
-        await exportProductsToExcel(items, suppliers, {
+        const q = query.trim().toLowerCase();
+        const exportList = products.filter((p) => {
+          if (filterCat !== 'all' && p.categoryId !== filterCat) return false;
+          if (filterWarehouse !== 'all') {
+            const inWh =
+              pwsByProductAndWh.has(`${p.id}::${filterWarehouse}`) ||
+              p.warehouseId === filterWarehouse;
+            if (!inWh) return false;
+          }
+          const effectiveQty =
+            filterWarehouse !== 'all' && pwsByProductAndWh.has(`${p.id}::${filterWarehouse}`)
+              ? pwsByProductAndWh.get(`${p.id}::${filterWarehouse}`)!.stockQty
+              : p.stockQty;
+          if (
+            filterStatus !== 'all' &&
+            getProductStockHealth({
+              stockQty: effectiveQty,
+              minStock: p.minStock,
+              status: p.status,
+            }) !== filterStatus
+          ) {
+            return false;
+          }
+          if (!q) return true;
+          return (
+            p.name.toLowerCase().includes(q) ||
+            p.sku.toLowerCase().includes(q) ||
+            (p.barcode || '').toLowerCase().includes(q) ||
+            (p.binLocation || '').toLowerCase().includes(q) ||
+            (p.notes || '').toLowerCase().includes(q)
+          );
+        });
+        await exportProductsToExcel(exportList, suppliers, {
           warehouses,
           warehouseStocks,
           filterWarehouseId: filterWarehouse,
         });
-        showToast('ส่งออกไฟล์ Excel รายการสินค้าแล้ว');
+        showToast(`ส่งออกไฟล์ Excel รายการสินค้าแล้ว (${formatNumber(exportList.length)} รายการ)`);
       } catch (err) {
         showToast(
           err instanceof Error ? `ส่งออกไฟล์ Excel ไม่สำเร็จ: ${err.message}` : 'ส่งออกไฟล์ Excel ไม่สำเร็จ',
@@ -336,7 +463,7 @@ export const ProductsView: React.FC = () => {
               คลัง {activeInventory?.name} ·{' '}
               {isInitialLoading
                 ? 'กำลังโหลดรายการสินค้า...'
-                : `แสดง ${formatNumber(items.length)} รายการ`}
+                : `ทั้งหมด ${formatNumber(total)} รายการ`}
             </span>
             {isRefreshing && (
               <span className="inline-flex items-center gap-1 text-[11px] text-(--text-muted)">
@@ -530,9 +657,63 @@ export const ProductsView: React.FC = () => {
         )
       ) : (
         <>
+          {/* Bulk Selection Toolbar */}
+          {canManage && selectedIds.size > 0 && (
+            <div className="ks-card flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-2.5 bg-(--bg-subtle) border-(--border-strong)">
+              <div className="flex items-center gap-3 flex-wrap text-xs">
+                <span className="font-semibold text-(--text-primary) font-mono-num">
+                  เลือกแล้ว {formatNumber(selectedIds.size)} รายการ
+                </span>
+                {!allOnPageSelected && pageItemIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllOnPage}
+                    className="text-(--pastel-slate-text) hover:underline font-medium"
+                  >
+                    เลือกทั้งหน้านี้ ({formatNumber(pageItemIds.length)})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearSelection}
+                  className="text-(--text-muted) hover:text-(--text-primary) underline-offset-2 hover:underline"
+                >
+                  ยกเลิกการเลือก
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={bulkDeleteAction.loading}
+                  onClick={() => setBulkDeleteOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--bar-rose)',
+                    color: '#ffffff',
+                  }}
+                >
+                  <Trash2 size={13} />
+                  ลบที่เลือก ({formatNumber(selectedIds.size)})
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Desktop Table View */}
           {viewMode === 'table' && (
             <DataTable
+              headerLeading={
+                canManage ? (
+                  <input
+                    ref={selectAllCheckboxRef}
+                    type="checkbox"
+                    checked={allOnPageSelected}
+                    onChange={toggleSelectAllOnPage}
+                    aria-label="เลือกสินค้าทั้งหมดในหน้านี้"
+                    className="h-4 w-4 rounded border-(--border-strong) accent-(--text-primary) cursor-pointer align-middle"
+                  />
+                ) : undefined
+              }
               headers={[
                 { label: 'สินค้า / SKU' },
                 { label: 'หมวดหมู่ & จุดเก็บ' },
@@ -544,10 +725,11 @@ export const ProductsView: React.FC = () => {
               isRefreshing={isRefreshing}
               loadingMessage="กำลังอัปเดตรายการสินค้า..."
             >
-              {pagedItems.map((item) => {
+              {items.map((item, idx) => {
                 const cat = catMap.get(item.categoryId || '');
                 const wh = whMap.get(item.warehouseId || '');
                 const displayStock = getDisplayStock(item);
+                const isSelected = selectedIds.has(item.id);
                 const health = STOCK_HEALTH_META[
                   getProductStockHealth({
                     stockQty: displayStock.current,
@@ -560,8 +742,28 @@ export const ProductsView: React.FC = () => {
                     ? displayStock.current - displayStock.previous
                     : undefined;
                 return (
-                  <tr key={item.id} className="hover:bg-(--bg-subtle) transition-colors">
-                    <td className="px-4 py-3">
+                  <tr
+                    key={item.id}
+                    className={`transition-colors ${
+                      isSelected ? 'bg-(--bg-subtle)' : 'hover:bg-(--bg-subtle)'
+                    }`}
+                  >
+                    {canManage && (
+                      <td className="w-10 pl-4 pr-1 py-3 align-middle">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={(e) => {
+                            const shiftKey =
+                              (e.nativeEvent as MouseEvent | undefined)?.shiftKey ?? false;
+                            toggleSelectOne(item.id, idx, shiftKey);
+                          }}
+                          aria-label={`เลือกสินค้า ${item.name}`}
+                          className="h-4 w-4 rounded border-(--border-strong) accent-(--text-primary) cursor-pointer align-middle"
+                        />
+                      </td>
+                    )}
+                    <td className={`${canManage ? 'px-3' : 'px-4'} py-3`}>
                       <div className="font-medium text-(--text-primary)">{item.name}</div>
                       <div className="text-[11.5px] font-mono-num text-(--text-muted)">
                         {item.sku}
@@ -717,9 +919,10 @@ export const ProductsView: React.FC = () => {
               isRefreshing ? 'opacity-70' : 'opacity-100'
             }`}
           >
-            {pagedItems.map((item) => {
+            {items.map((item, idx) => {
               const cat = catMap.get(item.categoryId || '');
               const displayStock = getDisplayStock(item);
+              const isSelected = selectedIds.has(item.id);
               const health = STOCK_HEALTH_META[
                 getProductStockHealth({
                   stockQty: displayStock.current,
@@ -732,12 +935,32 @@ export const ProductsView: React.FC = () => {
                   ? displayStock.current - displayStock.previous
                   : undefined;
               return (
-                <div key={item.id} className="ks-card ks-card-interactive p-4 flex flex-col justify-between gap-3">
+                <div
+                  key={item.id}
+                  className={`ks-card ks-card-interactive p-4 flex flex-col justify-between gap-3 ${
+                    isSelected ? 'ring-1 ring-(--text-primary)/40 bg-(--bg-subtle)/40' : ''
+                  }`}
+                >
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-mono-num text-[11px] text-(--text-muted)">
-                        {item.sku}
-                      </span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        {canManage && (
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => {
+                              const shiftKey =
+                                (e.nativeEvent as MouseEvent | undefined)?.shiftKey ?? false;
+                              toggleSelectOne(item.id, idx, shiftKey);
+                            }}
+                            aria-label={`เลือกสินค้า ${item.name}`}
+                            className="h-4 w-4 shrink-0 rounded border-(--border-strong) accent-(--text-primary) cursor-pointer"
+                          />
+                        )}
+                        <span className="font-mono-num text-[11px] text-(--text-muted) truncate">
+                          {item.sku}
+                        </span>
+                      </div>
                       <span className={`ks-badge ${health.badgeClass}`}>{health.label}</span>
                     </div>
                     <h3 className="mt-1 text-sm font-semibold leading-snug">{item.name}</h3>
@@ -858,37 +1081,19 @@ export const ProductsView: React.FC = () => {
             })}
           </div>
 
-          {/* Client-side Pagination */}
-          {items.length > PAGE_SIZE && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-xs text-(--text-secondary)">
-              <span className="font-mono-num">
-                แสดง {formatNumber(pageStart + 1)}–{formatNumber(Math.min(pageStart + PAGE_SIZE, items.length))} จาก {formatNumber(items.length)} รายการ
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="ks-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1 disabled:opacity-40"
-                >
-                  <ChevronLeft size={14} />
-                  ก่อนหน้า
-                </button>
-                <span className="font-mono-num px-2">
-                  หน้า {safePage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="ks-btn-secondary px-2.5 py-1.5 text-xs inline-flex items-center gap-1 disabled:opacity-40"
-                >
-                  ถัดไป
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
+          {/* Server-Side Pagination */}
+          <TablePagination
+            page={safePage}
+            pageSize={effectivePageSize}
+            total={total}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(nextSize) => {
+              setUserPageSize(nextSize);
+              setCurrentPage(1);
+            }}
+            isLoading={isRefreshing}
+            itemLabel="รายการ"
+          />
         </>
       )}
 
@@ -1280,8 +1485,30 @@ export const ProductsView: React.FC = () => {
         onConfirm={async (payload) => {
           await deleteAction.run(() => {
             deleteProduct(payload.id);
+            setSelectedIds((prev) => {
+              if (!prev.has(payload.id)) return prev;
+              const next = new Set(prev);
+              next.delete(payload.id);
+              return next;
+            });
           });
           setDeleteTarget(null);
+        }}
+      />
+
+      <DeleteDialog
+        open={bulkDeleteOpen}
+        payload={bulkDeletePayload}
+        loading={bulkDeleteAction.loading}
+        onClose={() => setBulkDeleteOpen(false)}
+        onConfirm={async () => {
+          await bulkDeleteAction.run(async () => {
+            const res = await deleteProducts(Array.from(selectedIds));
+            if (res.ok) {
+              clearSelection();
+              setBulkDeleteOpen(false);
+            }
+          });
         }}
       />
 

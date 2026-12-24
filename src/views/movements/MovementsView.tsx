@@ -1,9 +1,10 @@
 'use client';
 
 import { Download, Loader2, Plus } from 'lucide-react';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
 import { DataTable } from '@/components/data-display/DataTable';
+import { TablePagination } from '@/components/data-display/TablePagination';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
@@ -20,6 +21,7 @@ import {
   getTodayDateString,
   MOVEMENT_TYPE_META,
 } from '@/lib/format';
+import { getDefaultPageSize } from '@/lib/inventorySearchApi';
 import { canPerformAction } from '@/lib/permissions';
 import { useActionLoading } from '@/lib/useActionLoading';
 import { useHotkeyN } from '@/lib/useHotkeyN';
@@ -38,12 +40,14 @@ const TYPE_TABS: Array<{ id: string; label: string }> = [
 export const MovementsView: React.FC = () => {
   const {
     activeInventory,
+    activeInventoryId,
     currentMembership,
     isInitialized,
     authLoading,
     syncStatus,
     products,
     warehouses,
+    movements: allMovements,
     getProductWarehouseStock,
     saveWarehouse,
     recordStockMovement,
@@ -54,25 +58,43 @@ export const MovementsView: React.FC = () => {
   const [filterType, setFilterType] = useState('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState<number | null>(null);
   const saveAction = useActionLoading();
 
-  const { items: rawItems, isLoading } = useInventorySearch<StockMovement>({
+  const effectivePageSize = userPageSize ?? getDefaultPageSize(allMovements.length);
+
+  const {
+    items,
+    total,
+    totalPages,
+    page: serverPage,
+    hasData,
+    isLoading,
+  } = useInventorySearch<StockMovement>({
     scope: 'movements',
     query,
     type: filterType,
+    fromDate,
+    toDate,
+    page: currentPage,
+    limit: effectivePageSize,
   });
 
   const isInitialLoading =
-    !isInitialized || authLoading || ((isLoading || syncStatus === 'syncing') && rawItems.length === 0);
+    !isInitialized || authLoading || (!hasData && isLoading) || (syncStatus === 'syncing' && total === 0 && allMovements.length === 0);
   const isRefreshing = !isInitialLoading && (isLoading || syncStatus === 'syncing');
 
-  const items = useMemo(() => {
-    return rawItems.filter((m) => {
-      if (fromDate && m.movementDate < fromDate) return false;
-      if (toDate && m.movementDate > toDate) return false;
-      return true;
-    });
-  }, [rawItems, fromDate, toDate]);
+  useEffect(() => {
+    setUserPageSize(null);
+    setCurrentPage(1);
+  }, [activeInventoryId]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, filterType, fromDate, toDate, effectivePageSize]);
+
+  const safePage = total === 0 ? 1 : Math.min(serverPage, totalPages);
 
   const canIn = canPerformAction(currentMembership, 'stock_in');
   const canOut = canPerformAction(currentMembership, 'stock_out');
@@ -166,8 +188,23 @@ export const MovementsView: React.FC = () => {
   };
 
   const handleExportCsv = () => {
+    const q = query.trim().toLowerCase();
+    const exportList = allMovements.filter((m) => {
+      if (filterType !== 'all' && m.type !== filterType) return false;
+      if (fromDate && m.movementDate < fromDate) return false;
+      if (toDate && m.movementDate > toDate) return false;
+      if (!q) return true;
+      const prod = productMap.get(m.productId);
+      return (
+        (prod?.name || '').toLowerCase().includes(q) ||
+        (prod?.sku || '').toLowerCase().includes(q) ||
+        (m.referenceNo || '').toLowerCase().includes(q) ||
+        (m.note || '').toLowerCase().includes(q) ||
+        m.createdBy.toLowerCase().includes(q)
+      );
+    });
     const headers = ['วันที่', 'ประเภท', 'SKU', 'สินค้า', 'เปลี่ยน', 'ก่อน', 'หลัง', 'อ้างอิง', 'หมายเหตุ', 'ผู้บันทึก'];
-    const rows = items.map((m) => {
+    const rows = exportList.map((m) => {
       const prod = productMap.get(m.productId);
       return [
         m.movementDate,
@@ -183,7 +220,7 @@ export const MovementsView: React.FC = () => {
       ];
     });
     downloadCsv(`kitten-stock-movements-${getTodayDateString()}.csv`, headers, rows);
-    showToast('ส่งออกไฟล์ CSV ประวัติเคลื่อนไหวแล้ว');
+    showToast(`ส่งออกไฟล์ CSV ประวัติเคลื่อนไหวแล้ว (${formatNumber(exportList.length)} รายการ)`);
   };
 
   return (
@@ -192,7 +229,8 @@ export const MovementsView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">รับเข้า - เบิกออก - ปรับยอด</h1>
           <p className="text-xs text-(--text-secondary) mt-0.5">
-            สมุดบัญชีความเคลื่อนไหวสต็อกคลัง {activeInventory?.name} ({items.length} รายการ)
+            สมุดบัญชีความเคลื่อนไหวสต็อกคลัง {activeInventory?.name} (
+            {isInitialLoading ? 'กำลังโหลด...' : `${formatNumber(total)} รายการ`})
           </p>
         </div>
 
@@ -432,6 +470,19 @@ export const MovementsView: React.FC = () => {
               );
             })}
           </div>
+
+          <TablePagination
+            page={safePage}
+            pageSize={effectivePageSize}
+            total={total}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(nextSize) => {
+              setUserPageSize(nextSize);
+              setCurrentPage(1);
+            }}
+            isLoading={isRefreshing}
+            itemLabel="รายการ"
+          />
         </>
       )}
 

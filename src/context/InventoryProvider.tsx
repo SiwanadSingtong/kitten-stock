@@ -41,6 +41,7 @@ import {
 } from '@/lib/inviteApi';
 import { getInviteCodeStatus } from '@/lib/inviteCode';
 import {
+  bulkDeleteProductsInDb,
   bulkInsertStockMovementsInDb,
   bulkUpsertProductsInDb,
   bulkUpsertSuppliersInDb,
@@ -1124,6 +1125,41 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       runRemoteMutation(() => deleteProductInDb(productId), 'ลบรายการสินค้าแล้ว');
     },
     [commitStore, runRemoteMutation]
+  );
+
+  const deleteProducts: InventoryContextValue['deleteProducts'] = useCallback(
+    async (productIds) => {
+      if (!effectiveInventoryId) {
+        return { ok: false, deletedCount: 0, error: 'ไม่พบคลังสินค้าที่ใช้งาน' };
+      }
+      const allowedIds = new Set(products.map((p) => p.id));
+      const uniqueIds = Array.from(new Set(productIds.filter((id) => allowedIds.has(id))));
+      if (uniqueIds.length === 0) {
+        return { ok: true, deletedCount: 0 };
+      }
+
+      if (authUser && supabase) {
+        setSyncStatus('syncing');
+        const res = await bulkDeleteProductsInDb(uniqueIds);
+        if (!res.ok) {
+          setSyncStatus('error');
+          const errMsg = res.error || 'เกิดข้อผิดพลาด';
+          showToast(`ลบสินค้าไม่สำเร็จ: ${errMsg}`, 'error');
+          return { ok: false, deletedCount: 0, error: errMsg };
+        }
+        setSyncStatus('synced');
+      }
+
+      const idSet = new Set(uniqueIds);
+      commitStore((prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => !idSet.has(p.id)),
+        warehouseStocks: (prev.warehouseStocks || []).filter((ws) => !idSet.has(ws.productId)),
+      }));
+      showToast(`ลบสินค้าแล้ว ${uniqueIds.length} รายการ`, 'success');
+      return { ok: true, deletedCount: uniqueIds.length };
+    },
+    [authUser, commitStore, effectiveInventoryId, products, showToast]
   );
 
   const bulkImportProducts: InventoryContextValue['bulkImportProducts'] = useCallback(
@@ -2307,6 +2343,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     saveProduct,
     bulkImportProducts,
     deleteProduct,
+    deleteProducts,
     recordStockMovement,
     commitStockCount,
     saveCategory,

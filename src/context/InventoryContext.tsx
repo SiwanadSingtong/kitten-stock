@@ -202,6 +202,9 @@ export interface InventoryContextValue {
   };
   bulkImportProducts: (input: BulkImportProductsInput) => Promise<BulkImportProductsResult>;
   deleteProduct: (productId: string) => void;
+  deleteProducts: (
+    productIds: string[]
+  ) => Promise<{ ok: boolean; deletedCount: number; error?: string }>;
   recordStockMovement: (input: {
     productId: string;
     type: MovementType;

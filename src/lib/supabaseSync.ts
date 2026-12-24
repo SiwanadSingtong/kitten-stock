@@ -741,6 +741,21 @@ export async function deleteProductInDb(productId: string): Promise<{ ok: boolea
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
+export async function bulkDeleteProductsInDb(
+  productIds: string[]
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured' };
+  const total = productIds.length;
+  if (total === 0) return { ok: true };
+
+  for (let i = 0; i < total; i += BULK_UPSERT_CHUNK_SIZE) {
+    const chunk = productIds.slice(i, i + BULK_UPSERT_CHUNK_SIZE);
+    const { error } = await supabase.from('products').delete().in('id', chunk);
+    if (error) return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
 export async function recordStockMovementInDb(
   mov: StockMovement
 ): Promise<{ ok: boolean; error?: string }> {

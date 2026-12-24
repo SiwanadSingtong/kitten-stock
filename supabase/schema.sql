@@ -532,7 +532,11 @@ begin
 end;
 $$;
 
--- 7. Standardized Backend Search RPC (รองรับ SWR Smart Cache + Debounce Search)
+-- 7. Standardized Backend Search & Pagination RPC (รองรับ SWR Smart Cache + Server-Side Pagination)
+create index if not exists idx_products_inv_updated on public.products(inventory_id, updated_at desc);
+create index if not exists idx_movements_inv_created on public.stock_movements(inventory_id, created_at desc);
+create index if not exists idx_suppliers_inv_updated on public.suppliers(inventory_id, updated_at desc);
+
 create or replace function public.search_inventory(p_body jsonb)
 returns jsonb
 language plpgsql
@@ -543,28 +547,260 @@ declare
   v_inv_id uuid := (p_body->>'inventoryId')::uuid;
   v_scope text := coalesce(p_body->>'scope', 'products');
   v_query text := lower(trim(coalesce(p_body->>'query', '')));
+  v_category_raw text := trim(coalesce(p_body->'filters'->>'category', 'all'));
+  v_status text := trim(coalesce(p_body->'filters'->>'status', 'all'));
+  v_warehouse_raw text := trim(coalesce(p_body->'filters'->>'warehouse', 'all'));
+  v_type text := trim(coalesce(p_body->'filters'->>'type', 'all'));
+  v_from_date_raw text := trim(coalesce(p_body->'filters'->>'fromDate', ''));
+  v_to_date_raw text := trim(coalesce(p_body->'filters'->>'toDate', ''));
+  v_category_id uuid := null;
+  v_warehouse_id uuid := null;
+  v_from_date date := null;
+  v_to_date date := null;
   v_page int := greatest(1, coalesce((p_body->'pagination'->>'page')::int, 1));
-  v_limit int := least(100, greatest(1, coalesce((p_body->'pagination'->>'limit')::int, 100)));
-  v_offset int := (v_page - 1) * v_limit;
+  v_limit int := least(100, greatest(1, coalesce((p_body->'pagination'->>'limit')::int, 25)));
+  v_safe_page int := 1;
+  v_offset int := 0;
+  v_total_pages int := 1;
   v_rows jsonb := '[]'::jsonb;
   v_total int := 0;
+  v_uuid_re constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+  v_date_re constant text := '^\d{4}-\d{2}-\d{2}$';
 begin
   if auth.uid() is null or not public.is_inventory_member(v_inv_id) then
     return jsonb_build_object('ok', false, 'error', jsonb_build_object('code', 'FORBIDDEN', 'message', 'Access denied'));
   end if;
 
+  if v_category_raw <> '' and v_category_raw <> 'all' and v_category_raw ~ v_uuid_re then
+    v_category_id := v_category_raw::uuid;
+  end if;
+
+  if v_warehouse_raw <> '' and v_warehouse_raw <> 'all' and v_warehouse_raw ~ v_uuid_re then
+    v_warehouse_id := v_warehouse_raw::uuid;
+  end if;
+
+  if v_from_date_raw ~ v_date_re then
+    v_from_date := v_from_date_raw::date;
+  end if;
+
+  if v_to_date_raw ~ v_date_re then
+    v_to_date := v_to_date_raw::date;
+  end if;
+
   if v_scope = 'products' then
     select count(*) into v_total
-    from public.products
-    where inventory_id = v_inv_id
-      and (v_query = '' or lower(name) like '%' || v_query || '%' or lower(sku) like '%' || v_query || '%' or lower(coalesce(barcode, '')) like '%' || v_query || '%');
+    from public.products p
+    left join public.product_warehouse_stocks pws
+      on pws.product_id = p.id
+      and v_warehouse_id is not null
+      and pws.warehouse_id = v_warehouse_id
+    where p.inventory_id = v_inv_id
+      and (v_category_id is null or p.category_id = v_category_id)
+      and (
+        v_warehouse_id is null
+        or pws.id is not null
+        or p.warehouse_id = v_warehouse_id
+      )
+      and (
+        v_query = ''
+        or lower(p.name) like '%' || v_query || '%'
+        or lower(p.sku) like '%' || v_query || '%'
+        or lower(coalesce(p.barcode, '')) like '%' || v_query || '%'
+        or lower(coalesce(p.bin_location, '')) like '%' || v_query || '%'
+        or lower(coalesce(p.notes, '')) like '%' || v_query || '%'
+      )
+      and (
+        v_status = '' or v_status = 'all'
+        or (v_status = 'archived' and p.status = 'archived')
+        or (
+          v_status = 'out_of_stock'
+          and p.status <> 'archived'
+          and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) <= 0
+        )
+        or (
+          v_status = 'low_stock'
+          and p.status <> 'archived'
+          and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) > 0
+          and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) <= p.min_stock
+        )
+        or (
+          v_status = 'in_stock'
+          and p.status <> 'archived'
+          and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) > 0
+          and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) > p.min_stock
+        )
+      );
+
+    v_total_pages := greatest(1, ceil(v_total::numeric / v_limit)::int);
+    v_safe_page := case when v_total = 0 then 1 else least(v_page, v_total_pages) end;
+    v_offset := (v_safe_page - 1) * v_limit;
 
     select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb) into v_rows
     from (
-      select * from public.products
-      where inventory_id = v_inv_id
-        and (v_query = '' or lower(name) like '%' || v_query || '%' or lower(sku) like '%' || v_query || '%' or lower(coalesce(barcode, '')) like '%' || v_query || '%')
-      order by updated_at desc
+      select
+        p.id as "id",
+        p.inventory_id as "inventoryId",
+        p.sku as "sku",
+        p.barcode as "barcode",
+        p.name as "name",
+        p.category_id as "categoryId",
+        p.warehouse_id as "warehouseId",
+        p.supplier_id as "supplierId",
+        p.unit as "unit",
+        p.cost_price as "costPrice",
+        p.selling_price as "sellingPrice",
+        p.stock_qty as "stockQty",
+        p.previous_stock_qty as "previousStockQty",
+        p.stock_updated_at as "stockUpdatedAt",
+        p.min_stock as "minStock",
+        p.bin_location as "binLocation",
+        p.image_url as "imageUrl",
+        p.status as "status",
+        p.notes as "notes",
+        p.updated_at as "updatedAt"
+      from public.products p
+      left join public.product_warehouse_stocks pws
+        on pws.product_id = p.id
+        and v_warehouse_id is not null
+        and pws.warehouse_id = v_warehouse_id
+      where p.inventory_id = v_inv_id
+        and (v_category_id is null or p.category_id = v_category_id)
+        and (
+          v_warehouse_id is null
+          or pws.id is not null
+          or p.warehouse_id = v_warehouse_id
+        )
+        and (
+          v_query = ''
+          or lower(p.name) like '%' || v_query || '%'
+          or lower(p.sku) like '%' || v_query || '%'
+          or lower(coalesce(p.barcode, '')) like '%' || v_query || '%'
+          or lower(coalesce(p.bin_location, '')) like '%' || v_query || '%'
+          or lower(coalesce(p.notes, '')) like '%' || v_query || '%'
+        )
+        and (
+          v_status = '' or v_status = 'all'
+          or (v_status = 'archived' and p.status = 'archived')
+          or (
+            v_status = 'out_of_stock'
+            and p.status <> 'archived'
+            and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) <= 0
+          )
+          or (
+            v_status = 'low_stock'
+            and p.status <> 'archived'
+            and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) > 0
+            and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) <= p.min_stock
+          )
+          or (
+            v_status = 'in_stock'
+            and p.status <> 'archived'
+            and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) > 0
+            and (case when v_warehouse_id is not null then coalesce(pws.stock_qty, p.stock_qty) else p.stock_qty end) > p.min_stock
+          )
+        )
+      order by p.updated_at desc, p.id asc
+      limit v_limit offset v_offset
+    ) t;
+
+  elsif v_scope = 'movements' then
+    select count(*) into v_total
+    from public.stock_movements m
+    left join public.products p on p.id = m.product_id
+    where m.inventory_id = v_inv_id
+      and (v_type = '' or v_type = 'all' or m.movement_type = v_type)
+      and (v_from_date is null or m.movement_date >= v_from_date)
+      and (v_to_date is null or m.movement_date <= v_to_date)
+      and (
+        v_query = ''
+        or lower(coalesce(p.name, '')) like '%' || v_query || '%'
+        or lower(coalesce(p.sku, '')) like '%' || v_query || '%'
+        or lower(coalesce(m.reference_no, '')) like '%' || v_query || '%'
+        or lower(coalesce(m.note, '')) like '%' || v_query || '%'
+        or lower(coalesce(m.created_by, '')) like '%' || v_query || '%'
+      );
+
+    v_total_pages := greatest(1, ceil(v_total::numeric / v_limit)::int);
+    v_safe_page := case when v_total = 0 then 1 else least(v_page, v_total_pages) end;
+    v_offset := (v_safe_page - 1) * v_limit;
+
+    select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb) into v_rows
+    from (
+      select
+        m.id as "id",
+        m.inventory_id as "inventoryId",
+        m.product_id as "productId",
+        m.warehouse_id as "warehouseId",
+        m.to_warehouse_id as "toWarehouseId",
+        m.movement_type as "type",
+        m.quantity_change as "quantityChange",
+        m.before_qty as "beforeQty",
+        m.after_qty as "afterQty",
+        m.unit_cost as "unitCost",
+        m.reference_no as "referenceNo",
+        m.note as "note",
+        m.movement_date as "movementDate",
+        m.created_by as "createdBy",
+        m.created_at as "createdAt"
+      from public.stock_movements m
+      left join public.products p on p.id = m.product_id
+      where m.inventory_id = v_inv_id
+        and (v_type = '' or v_type = 'all' or m.movement_type = v_type)
+        and (v_from_date is null or m.movement_date >= v_from_date)
+        and (v_to_date is null or m.movement_date <= v_to_date)
+        and (
+          v_query = ''
+          or lower(coalesce(p.name, '')) like '%' || v_query || '%'
+          or lower(coalesce(p.sku, '')) like '%' || v_query || '%'
+          or lower(coalesce(m.reference_no, '')) like '%' || v_query || '%'
+          or lower(coalesce(m.note, '')) like '%' || v_query || '%'
+          or lower(coalesce(m.created_by, '')) like '%' || v_query || '%'
+        )
+      order by m.created_at desc, m.id asc
+      limit v_limit offset v_offset
+    ) t;
+
+  elsif v_scope = 'suppliers' then
+    select count(*) into v_total
+    from public.suppliers s
+    where s.inventory_id = v_inv_id
+      and (
+        v_query = ''
+        or lower(s.name) like '%' || v_query || '%'
+        or lower(coalesce(s.contact_name, '')) like '%' || v_query || '%'
+        or lower(coalesce(s.phone, '')) like '%' || v_query || '%'
+        or lower(coalesce(s.line_id, '')) like '%' || v_query || '%'
+        or lower(coalesce(s.email, '')) like '%' || v_query || '%'
+      );
+
+    v_total_pages := greatest(1, ceil(v_total::numeric / v_limit)::int);
+    v_safe_page := case when v_total = 0 then 1 else least(v_page, v_total_pages) end;
+    v_offset := (v_safe_page - 1) * v_limit;
+
+    select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb) into v_rows
+    from (
+      select
+        s.id as "id",
+        s.inventory_id as "inventoryId",
+        s.name as "name",
+        s.contact_name as "contactName",
+        s.phone as "phone",
+        s.line_id as "lineId",
+        s.email as "email",
+        s.lead_time_days as "leadTimeDays",
+        s.notes as "notes",
+        s.updated_at as "updatedAt"
+      from public.suppliers s
+      where s.inventory_id = v_inv_id
+        and (
+          v_query = ''
+          or lower(s.name) like '%' || v_query || '%'
+          or lower(coalesce(s.contact_name, '')) like '%' || v_query || '%'
+          or lower(coalesce(s.phone, '')) like '%' || v_query || '%'
+          or lower(coalesce(s.line_id, '')) like '%' || v_query || '%'
+          or lower(coalesce(s.email, '')) like '%' || v_query || '%'
+        )
+      order by s.updated_at desc, s.id asc
       limit v_limit offset v_offset
     ) t;
   end if;
@@ -575,8 +811,9 @@ begin
       'scope', v_scope,
       'query', v_query,
       'total', v_total,
-      'page', v_page,
+      'page', v_safe_page,
       'limit', v_limit,
+      'totalPages', v_total_pages,
       'source', 'supabase_rpc'
     ),
     'data', v_rows

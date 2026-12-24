@@ -3,7 +3,6 @@
 import { useMemo } from 'react';
 import useSWR, { mutate } from 'swr';
 import { useInventory } from '@/context/InventoryContext';
-import { getProductStockHealth } from '@/lib/format';
 import {
   type InventorySearchRequestBody,
   type InventorySearchResponseBody,
@@ -11,7 +10,6 @@ import {
   searchInventoryBackend,
 } from '@/lib/inventorySearchApi';
 import { useDebounce } from '@/lib/useDebounce';
-import type { ProductItem } from '@/types/inventory';
 
 export const INVENTORY_SEARCH_CACHE_PREFIX = 'kitten-stock-search';
 
@@ -32,7 +30,10 @@ interface UseInventorySearchOptions {
   query: string;
   category?: string;
   status?: string;
+  warehouse?: string;
   type?: string;
+  fromDate?: string;
+  toDate?: string;
   page?: number;
   limit?: number;
   debounceMs?: number;
@@ -43,21 +44,17 @@ export function useInventorySearch<T>({
   query,
   category = 'all',
   status = 'all',
+  warehouse = 'all',
   type = 'all',
+  fromDate = '',
+  toDate = '',
   page = 1,
-  limit = 150,
+  limit = 25,
   debounceMs = 300,
 }: UseInventorySearchOptions) {
   const { authUser, activeInventoryId, store, storeRevision } = useInventory();
   const { debouncedValue: debouncedQuery, isDebouncing } = useDebounce(query, debounceMs);
   const trimmedQuery = debouncedQuery.trim();
-
-  // Smart Cache Rule:
-  // When query is empty, fetch/cache the full 'all' list for the active inventory once,
-  // then filter tabs/categories/status instantaneously on the client (0 API calls).
-  const effectiveCategoryForApi = trimmedQuery === '' ? 'all' : category;
-  const effectiveStatusForApi = trimmedQuery === '' ? 'all' : status;
-  const effectiveTypeForApi = trimmedQuery === '' ? 'all' : type;
 
   const requestBody = useMemo<InventorySearchRequestBody>(
     () => ({
@@ -65,9 +62,12 @@ export function useInventorySearch<T>({
       scope,
       query: trimmedQuery,
       filters: {
-        category: effectiveCategoryForApi,
-        status: effectiveStatusForApi,
-        type: effectiveTypeForApi,
+        category,
+        status,
+        warehouse,
+        type,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
       },
       pagination: { page, limit },
       sort: { field: 'updatedAt', direction: 'desc' },
@@ -76,9 +76,12 @@ export function useInventorySearch<T>({
       activeInventoryId,
       scope,
       trimmedQuery,
-      effectiveCategoryForApi,
-      effectiveStatusForApi,
-      effectiveTypeForApi,
+      category,
+      status,
+      warehouse,
+      type,
+      fromDate,
+      toDate,
       page,
       limit,
     ]
@@ -90,16 +93,19 @@ export function useInventorySearch<T>({
     activeInventoryId,
     scope,
     trimmedQuery,
-    effectiveCategoryForApi,
-    effectiveStatusForApi,
-    effectiveTypeForApi,
+    category,
+    status,
+    warehouse,
+    type,
+    fromDate,
+    toDate,
     page,
     limit,
     storeRevision,
   ] as const;
 
   const { data: response, isLoading, isValidating, error } = useSWR<InventorySearchResponseBody<T>>(
-    swrKey,
+    activeInventoryId ? swrKey : null,
     () =>
       searchInventoryBackend<T>(requestBody, {
         useSupabaseRpc: Boolean(authUser),
@@ -113,29 +119,19 @@ export function useInventorySearch<T>({
     }
   );
 
-  const items = useMemo<T[]>(() => {
-    const rawItems = response?.data || [];
-    if (trimmedQuery !== '') return rawItems;
-
-    return rawItems.filter((item) => {
-      const rec = item as Record<string, unknown>;
-      if (scope === 'products') {
-        if (category !== 'all' && rec.categoryId !== category) return false;
-        if (status !== 'all') {
-          const health = getProductStockHealth(item as unknown as ProductItem);
-          if (health !== status) return false;
-        }
-      }
-      if (scope === 'movements') {
-        if (type !== 'all' && rec.type !== type) return false;
-      }
-      return true;
-    });
-  }, [response?.data, trimmedQuery, scope, category, status, type]);
+  const total = response?.meta.total ?? 0;
+  const resolvedLimit = response?.meta.limit ?? limit;
+  const totalPages =
+    response?.meta.totalPages ?? Math.max(1, Math.ceil(total / Math.max(1, resolvedLimit)));
+  const resolvedPage = response?.meta.page ?? page;
 
   return {
-    items,
-    total: items.length,
+    items: response?.data || [],
+    total,
+    page: resolvedPage,
+    limit: resolvedLimit,
+    totalPages,
+    hasData: Boolean(response),
     source: response?.meta.source ?? 'local_fallback',
     isLoading: (trimmedQuery !== '' && isDebouncing) || isLoading || isValidating,
     isDebouncing,

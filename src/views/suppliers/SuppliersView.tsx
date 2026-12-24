@@ -1,8 +1,19 @@
 'use client';
 
-import { Copy, Loader2, Pencil, Phone, Plus, Trash2, Truck } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Loader2,
+  Pencil,
+  Phone,
+  Plus,
+  Trash2,
+  Truck,
+} from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { TablePagination } from '@/components/data-display/TablePagination';
 import { DeleteDialog, type DeleteDialogPayload } from '@/components/ui/DeleteDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FieldError } from '@/components/ui/FieldError';
@@ -13,30 +24,71 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useInventory } from '@/context/InventoryContext';
 import { formatNumber, getProductStockHealth } from '@/lib/format';
+import { getDefaultPageSize } from '@/lib/inventorySearchApi';
 import { useActionLoading } from '@/lib/useActionLoading';
 import { useInventorySearch } from '@/lib/useInventorySearch';
 import { type FieldErrors, supplierFormSchema, validateWithSchema } from '@/schemas';
 import type { SupplierItem } from '@/types/inventory';
 
+const COLLAPSED_PRODUCT_LIMIT = 3;
+
 export const SuppliersView: React.FC = () => {
   const {
     activeInventory,
+    activeInventoryId,
     isInitialized,
     authLoading,
     syncStatus,
+    suppliers: allSuppliers,
     products,
     saveSupplier,
     deleteSupplier,
     showToast,
   } = useInventory();
   const [query, setQuery] = useState('');
-  const { items: suppliers, isLoading } = useInventorySearch<SupplierItem>({
+  const [currentPage, setCurrentPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState<number | null>(null);
+  const [expandedSuppliers, setExpandedSuppliers] = useState<Set<string>>(() => new Set());
+
+  const effectivePageSize = userPageSize ?? getDefaultPageSize(allSuppliers.length);
+
+  const {
+    items: suppliers,
+    total,
+    totalPages,
+    page: serverPage,
+    hasData,
+    isLoading,
+  } = useInventorySearch<SupplierItem>({
     scope: 'suppliers',
     query,
+    page: currentPage,
+    limit: effectivePageSize,
   });
   const isInitialLoading =
-    !isInitialized || authLoading || ((isLoading || syncStatus === 'syncing') && suppliers.length === 0);
+    !isInitialized || authLoading || (!hasData && isLoading) || (syncStatus === 'syncing' && total === 0 && allSuppliers.length === 0);
   const isRefreshing = !isInitialLoading && (isLoading || syncStatus === 'syncing');
+
+  useEffect(() => {
+    setUserPageSize(null);
+    setCurrentPage(1);
+    setExpandedSuppliers(new Set());
+  }, [activeInventoryId]);
+
+  const toggleExpandSupplier = useCallback((supplierId: string) => {
+    setExpandedSuppliers((prev) => {
+      const next = new Set(prev);
+      if (next.has(supplierId)) next.delete(supplierId);
+      else next.add(supplierId);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, effectivePageSize]);
+
+  const safePage = total === 0 ? 1 : Math.min(serverPage, totalPages);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<SupplierItem | null>(null);
@@ -61,6 +113,15 @@ export const SuppliersView: React.FC = () => {
       const arr = map.get(key) || [];
       arr.push(p);
       map.set(key, arr);
+    }
+    return map;
+  }, [products]);
+
+  const totalProductsBySupplier = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      if (!p.supplierId) continue;
+      map.set(p.supplierId, (map.get(p.supplierId) || 0) + 1);
     }
     return map;
   }, [products]);
@@ -185,9 +246,16 @@ export const SuppliersView: React.FC = () => {
       ) : (
         <div className="space-y-3">
           {isRefreshing && <LoadingNotice message="กำลังอัปเดตข้อมูลซัพพลายเออร์..." />}
-          <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 transition-opacity duration-150 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
+          <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 items-start transition-opacity duration-150 ${isRefreshing ? 'opacity-70' : 'opacity-100'}`}>
           {suppliers.map((sup) => {
             const needReorder = reorderBySupplier.get(sup.id) || [];
+            const linkedCount = totalProductsBySupplier.get(sup.id) || 0;
+            const hasMore = needReorder.length > COLLAPSED_PRODUCT_LIMIT;
+            const isExpanded = expandedSuppliers.has(sup.id);
+            const visibleItems =
+              !isExpanded && hasMore
+                ? needReorder.slice(0, COLLAPSED_PRODUCT_LIMIT + 1)
+                : needReorder;
             return (
               <div key={sup.id} className="ks-card p-4 flex flex-col justify-between gap-3.5">
                 <div className="space-y-2">
@@ -200,11 +268,12 @@ export const SuppliersView: React.FC = () => {
                       <div className="text-xs text-(--text-secondary) mt-0.5">
                         {sup.contactName || 'ไม่ระบุผู้ติดต่อ'}
                         {sup.leadTimeDays !== undefined ? ` · ส่งภายใน ${sup.leadTimeDays} วัน` : ''}
+                        {linkedCount > 0 ? ` · ผูกอยู่ ${formatNumber(linkedCount)} SKU` : ''}
                       </div>
                     </div>
                     {needReorder.length > 0 && (
-                      <span className="ks-badge ks-badge-warning">
-                        ต้องสั่งเติม {needReorder.length} SKU
+                      <span className="ks-badge ks-badge-warning shrink-0">
+                        ต้องสั่งเติม {formatNumber(needReorder.length)} SKU
                       </span>
                     )}
                   </div>
@@ -226,27 +295,80 @@ export const SuppliersView: React.FC = () => {
 
                   {needReorder.length > 0 && (
                     <div className="rounded-lg border border-(--border-hairline) bg-(--bg-subtle) p-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-(--text-secondary)">
-                          รายการที่ใกล้หมด / หมดสต็อก
+                          รายการที่ใกล้หมด / หมดสต็อก ({formatNumber(needReorder.length)})
                         </span>
                         <button
                           type="button"
                           onClick={() => copyReorderText(sup.name, needReorder)}
-                          className="ks-btn-ghost px-2 py-0.5 text-[11px] inline-flex items-center gap-1"
+                          className="ks-btn-ghost px-2 py-0.5 text-[11px] inline-flex items-center gap-1 shrink-0"
                         >
                           <Copy size={11} />
                           คัดลอกใบสั่งซื้อ
                         </button>
                       </div>
-                      {needReorder.map((p) => (
-                        <div key={p.id} className="flex items-center justify-between text-xs">
-                          <span className="truncate">{p.name}</span>
-                          <span className="font-mono-num text-(--pastel-rose-text) shrink-0 ml-2">
-                            เหลือ {formatNumber(p.stockQty)} / ขั้นต่ำ {formatNumber(p.minStock)}
-                          </span>
+
+                      <div className="relative overflow-hidden">
+                        <div
+                          className={`space-y-1.5 ${
+                            isExpanded && needReorder.length > 8
+                              ? 'max-h-72 overflow-y-auto pr-1'
+                              : ''
+                          }`}
+                        >
+                          {visibleItems.map((p, idx) => {
+                            const isPeekRow =
+                              !isExpanded && hasMore && idx === COLLAPSED_PRODUCT_LIMIT;
+                            return (
+                              <div
+                                key={p.id}
+                                className={`flex items-center justify-between text-xs ${
+                                  isPeekRow ? 'opacity-50 select-none' : ''
+                                }`}
+                              >
+                                <span className="truncate">{p.name}</span>
+                                <span className="font-mono-num text-(--pastel-rose-text) shrink-0 ml-2">
+                                  เหลือ {formatNumber(p.stockQty)} / ขั้นต่ำ{' '}
+                                  {formatNumber(p.minStock)}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
-                      ))}
+
+                        {!isExpanded && hasMore && (
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-8"
+                            style={{
+                              background:
+                                'linear-gradient(to bottom, transparent 0%, var(--bg-subtle) 88%)',
+                            }}
+                          />
+                        )}
+                      </div>
+
+                      {hasMore && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpandSupplier(sup.id)}
+                          aria-expanded={isExpanded}
+                          className="w-full pt-1.5 mt-0.5 border-t border-(--border-hairline) flex items-center justify-center gap-1 text-[11px] font-medium text-(--text-secondary) hover:text-(--text-primary) transition-colors"
+                        >
+                          {isExpanded ? (
+                            <>
+                              <ChevronUp size={13} />
+                              ย่อรายการ
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown size={13} />
+                              ดูทั้งหมดอีก {formatNumber(needReorder.length - COLLAPSED_PRODUCT_LIMIT)} รายการ (รวม {formatNumber(needReorder.length)})
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -286,6 +408,19 @@ export const SuppliersView: React.FC = () => {
             );
           })}
           </div>
+
+          <TablePagination
+            page={safePage}
+            pageSize={effectivePageSize}
+            total={total}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(nextSize) => {
+              setUserPageSize(nextSize);
+              setCurrentPage(1);
+            }}
+            isLoading={isRefreshing}
+            itemLabel="ซัพพลายเออร์"
+          />
         </div>
       )}
 
