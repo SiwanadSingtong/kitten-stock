@@ -116,6 +116,7 @@ export interface ProductExcelStockPreview {
   warehouseId?: string;
   warehouseTempKey?: string;
   isNewWarehouse: boolean;
+  binLocation?: string;
   previousQty?: number;
   newQty: number;
   delta?: number;
@@ -513,6 +514,7 @@ interface PendingStockEntry {
   warehouseId?: string;
   warehouseTempKey?: string;
   isNewWarehouse: boolean;
+  binLocation?: string;
   countedQty: number;
   sourceRows: number[];
 }
@@ -758,6 +760,7 @@ export function parseProductExcelRows(
       const prevEntry = skuStockMap.get(whResolved.warehouseKey);
       if (prevEntry) {
         prevEntry.countedQty = parsedStock.value;
+        if (safeBin) prevEntry.binLocation = safeBin;
         prevEntry.sourceRows.push(rowNumber);
       } else {
         skuStockMap.set(whResolved.warehouseKey, {
@@ -767,6 +770,7 @@ export function parseProductExcelRows(
           warehouseId: whResolved.warehouseId,
           warehouseTempKey: whResolved.warehouseTempKey,
           isNewWarehouse: whResolved.isNewWarehouse,
+          binLocation: safeBin || undefined,
           countedQty: parsedStock.value,
           sourceRows: [rowNumber],
         });
@@ -858,6 +862,7 @@ export function parseProductExcelRows(
           warehouseId: entry.warehouseId,
           warehouseTempKey: entry.warehouseTempKey,
           isNewWarehouse: entry.isNewWarehouse,
+          binLocation: entry.binLocation,
           previousQty: undefined,
           newQty: entry.countedQty,
           delta: undefined,
@@ -871,6 +876,7 @@ export function parseProductExcelRows(
         warehouseId: entry.warehouseId,
         warehouseTempKey: entry.warehouseTempKey,
         isNewWarehouse: entry.isNewWarehouse,
+        binLocation: entry.binLocation,
         previousQty: prevQty,
         newQty: entry.countedQty,
         delta: entry.countedQty - prevQty,

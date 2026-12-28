@@ -31,6 +31,7 @@ interface UseInventorySearchOptions {
   category?: string;
   status?: string;
   warehouse?: string;
+  supplier?: string;
   type?: string;
   fromDate?: string;
   toDate?: string;
@@ -45,6 +46,7 @@ export function useInventorySearch<T>({
   category = 'all',
   status = 'all',
   warehouse = 'all',
+  supplier = 'all',
   type = 'all',
   fromDate = '',
   toDate = '',
@@ -65,6 +67,7 @@ export function useInventorySearch<T>({
         category,
         status,
         warehouse,
+        supplier,
         type,
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
@@ -79,6 +82,7 @@ export function useInventorySearch<T>({
       category,
       status,
       warehouse,
+      supplier,
       type,
       fromDate,
       toDate,
@@ -96,6 +100,7 @@ export function useInventorySearch<T>({
     category,
     status,
     warehouse,
+    supplier,
     type,
     fromDate,
     toDate,

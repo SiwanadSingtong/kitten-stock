@@ -326,6 +326,7 @@ export const ProductExcelImportModal: React.FC<ProductExcelImportModalProps> = (
             productId: item.existingProductId,
             warehouseId: su.warehouseId,
             warehouseTempKey: su.warehouseTempKey,
+            binLocation: su.binLocation,
             countedQty: su.newQty,
           });
         }

@@ -46,11 +46,18 @@ export interface BulkImportProgress {
   total: number;
 }
 
+export interface ProductWarehouseAllocationInput {
+  warehouseId: string;
+  stockQty: number;
+  binLocation?: string;
+}
+
 export interface BulkImportStockUpdateInput {
   sku: string;
   productId?: string;
   warehouseId?: string;
   warehouseTempKey?: string;
+  binLocation?: string;
   countedQty: number;
 }
 
@@ -196,10 +203,22 @@ export interface InventoryContextValue {
   }>;
 
   // Catalog & Stock Operations
-  saveProduct: (input: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'> & { id?: string }) => {
+  saveProduct: (
+    input: Omit<ProductItem, 'id' | 'inventoryId' | 'updatedAt'> & {
+      id?: string;
+      warehouseAllocations?: ProductWarehouseAllocationInput[];
+    }
+  ) => {
     ok: boolean;
     error?: string;
   };
+  assignProductWarehouseStock: (input: {
+    productId: string;
+    warehouseId: string;
+    stockQty: number;
+    binLocation?: string;
+    note?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   bulkImportProducts: (input: BulkImportProductsInput) => Promise<BulkImportProductsResult>;
   deleteProduct: (productId: string) => void;
   deleteProducts: (

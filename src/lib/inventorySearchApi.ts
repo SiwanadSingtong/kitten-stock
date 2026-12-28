@@ -24,6 +24,7 @@ export interface InventorySearchRequestBody {
     category?: string;
     status?: string;
     warehouse?: string;
+    supplier?: string;
     type?: string;
     fromDate?: string;
     toDate?: string;
@@ -139,6 +140,7 @@ function runLocalInventorySearch<T>(
   const category = body.filters?.category || 'all';
   const status = body.filters?.status || 'all';
   const warehouse = body.filters?.warehouse || 'all';
+  const supplier = body.filters?.supplier || 'all';
   const type = body.filters?.type || 'all';
   const fromDate = body.filters?.fromDate?.trim() || '';
   const toDate = body.filters?.toDate?.trim() || '';
@@ -161,6 +163,8 @@ function runLocalInventorySearch<T>(
       .filter((p) => {
         if (p.inventoryId !== invId) return false;
         if (category !== 'all' && p.categoryId !== category) return false;
+        if (supplier === '__none' && p.supplierId) return false;
+        if (supplier !== 'all' && supplier !== '__none' && p.supplierId !== supplier) return false;
         if (warehouse !== 'all') {
           const inWh = pwsByProductAndWh.has(p.id) || p.warehouseId === warehouse;
           if (!inWh) return false;

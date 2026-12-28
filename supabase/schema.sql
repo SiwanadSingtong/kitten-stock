@@ -534,6 +534,7 @@ $$;
 
 -- 7. Standardized Backend Search & Pagination RPC (รองรับ SWR Smart Cache + Server-Side Pagination)
 create index if not exists idx_products_inv_updated on public.products(inventory_id, updated_at desc);
+create index if not exists idx_products_inv_supplier on public.products(inventory_id, supplier_id);
 create index if not exists idx_movements_inv_created on public.stock_movements(inventory_id, created_at desc);
 create index if not exists idx_suppliers_inv_updated on public.suppliers(inventory_id, updated_at desc);
 
@@ -550,11 +551,14 @@ declare
   v_category_raw text := trim(coalesce(p_body->'filters'->>'category', 'all'));
   v_status text := trim(coalesce(p_body->'filters'->>'status', 'all'));
   v_warehouse_raw text := trim(coalesce(p_body->'filters'->>'warehouse', 'all'));
+  v_supplier_raw text := trim(coalesce(p_body->'filters'->>'supplier', 'all'));
   v_type text := trim(coalesce(p_body->'filters'->>'type', 'all'));
   v_from_date_raw text := trim(coalesce(p_body->'filters'->>'fromDate', ''));
   v_to_date_raw text := trim(coalesce(p_body->'filters'->>'toDate', ''));
   v_category_id uuid := null;
   v_warehouse_id uuid := null;
+  v_supplier_id uuid := null;
+  v_supplier_none boolean := false;
   v_from_date date := null;
   v_to_date date := null;
   v_page int := greatest(1, coalesce((p_body->'pagination'->>'page')::int, 1));
@@ -579,6 +583,12 @@ begin
     v_warehouse_id := v_warehouse_raw::uuid;
   end if;
 
+  if v_supplier_raw = '__none' then
+    v_supplier_none := true;
+  elsif v_supplier_raw <> '' and v_supplier_raw <> 'all' and v_supplier_raw ~ v_uuid_re then
+    v_supplier_id := v_supplier_raw::uuid;
+  end if;
+
   if v_from_date_raw ~ v_date_re then
     v_from_date := v_from_date_raw::date;
   end if;
@@ -596,6 +606,11 @@ begin
       and pws.warehouse_id = v_warehouse_id
     where p.inventory_id = v_inv_id
       and (v_category_id is null or p.category_id = v_category_id)
+      and (
+        (not v_supplier_none and v_supplier_id is null)
+        or (v_supplier_none and p.supplier_id is null)
+        or (v_supplier_id is not null and p.supplier_id = v_supplier_id)
+      )
       and (
         v_warehouse_id is null
         or pws.id is not null
@@ -665,6 +680,11 @@ begin
         and pws.warehouse_id = v_warehouse_id
       where p.inventory_id = v_inv_id
         and (v_category_id is null or p.category_id = v_category_id)
+        and (
+          (not v_supplier_none and v_supplier_id is null)
+          or (v_supplier_none and p.supplier_id is null)
+          or (v_supplier_id is not null and p.supplier_id = v_supplier_id)
+        )
         and (
           v_warehouse_id is null
           or pws.id is not null

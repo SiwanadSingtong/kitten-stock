@@ -9,10 +9,12 @@ import {
   FileSpreadsheet,
   Loader2,
   Lock,
+  MapPin,
   Pencil,
   Plus,
   Sparkles,
   Trash2,
+  Truck,
   Upload,
   X,
 } from 'lucide-react';
@@ -74,6 +76,7 @@ export const ProductsView: React.FC = () => {
     getProductWarehouseStock,
     getProductStockBreakdown,
     saveProduct,
+    assignProductWarehouseStock,
     deleteProduct,
     deleteProducts,
     saveCategory,
@@ -87,6 +90,7 @@ export const ProductsView: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [filterCat, setFilterCat] = useState<string>('all');
   const [filterWarehouse, setFilterWarehouse] = useState<string>('all');
+  const [filterSupplier, setFilterSupplier] = useState<string>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [currentPage, setCurrentPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState<number | null>(null);
@@ -107,6 +111,7 @@ export const ProductsView: React.FC = () => {
     category: filterCat,
     status: filterStatus,
     warehouse: filterWarehouse,
+    supplier: filterSupplier,
     page: currentPage,
     limit: effectivePageSize,
   });
@@ -130,7 +135,7 @@ export const ProductsView: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, filterStatus, filterCat, filterWarehouse, effectivePageSize]);
+  }, [query, filterStatus, filterCat, filterWarehouse, filterSupplier, effectivePageSize]);
 
   const safePage = total === 0 ? 1 : Math.min(serverPage, totalPages);
 
@@ -140,6 +145,7 @@ export const ProductsView: React.FC = () => {
         return {
           current: item.stockQty,
           previous: item.previousStockQty,
+          binLocation: item.binLocation,
           breakdown: getProductStockBreakdown(item.id),
         };
       }
@@ -147,6 +153,7 @@ export const ProductsView: React.FC = () => {
       return {
         current: row ? row.stockQty : item.warehouseId === filterWarehouse ? item.stockQty : 0,
         previous: row?.previousStockQty,
+        binLocation: row?.binLocation || item.binLocation,
         breakdown: [],
       };
     },
@@ -176,6 +183,17 @@ export const ProductsView: React.FC = () => {
   const [status, setStatus] = useState<ProductStatus>('active');
   const [notes, setNotes] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+
+  // Multi-location allocations for CREATE mode
+  const [allocations, setAllocations] = useState<
+    Array<{ key: string; warehouseId: string; stockQty: string; binLocation: string }>
+  >([]);
+  // Quick add-to-another-location state for EDIT mode
+  const [addLocWarehouseId, setAddLocWarehouseId] = useState('');
+  const [addLocQty, setAddLocQty] = useState('0');
+  const [addLocBin, setAddLocBin] = useState('');
+  const [addLocError, setAddLocError] = useState('');
+  const addLocAction = useActionLoading();
 
   // Quick IN/OUT/ADJUST Modal
   const [quickAdjust, setQuickAdjust] = useState<{
@@ -324,37 +342,72 @@ export const ProductsView: React.FC = () => {
     };
   }, [bulkDeleteOpen, selectedIds, products]);
 
-  const openQuickAdjust = (product: ProductItem, type: 'IN' | 'OUT' | 'ADJUST') => {
+  const openQuickAdjust = (
+    product: ProductItem,
+    type: 'IN' | 'OUT' | 'ADJUST',
+    preferredWarehouseId?: string
+  ) => {
     setQuickQty('');
     setQuickQtyError('');
     setQuickNote('');
     setQuickAdjustDir('increase');
     setQuickWarehouseId(
-      product.warehouseId || warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || ''
+      preferredWarehouseId ||
+        (filterWarehouse !== 'all' ? filterWarehouse : '') ||
+        product.warehouseId ||
+        warehouses.find((w) => w.isDefault)?.id ||
+        warehouses[0]?.id ||
+        ''
     );
     setQuickAdjust({ product, type });
   };
 
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const whMap = useMemo(() => new Map(warehouses.map((w) => [w.id, w])), [warehouses]);
+  const supMap = useMemo(() => new Map(suppliers.map((s) => [s.id, s])), [suppliers]);
+
+  const existingSkuMatch = useMemo(() => {
+    if (editing) return null;
+    const clean = sku.trim().toUpperCase();
+    if (!clean) return null;
+    return products.find((p) => p.sku.trim().toUpperCase() === clean) || null;
+  }, [editing, sku, products]);
 
   const openCreateModal = useCallback(() => {
     if (!canManage) return;
+    const defaultWh =
+      (filterWarehouse !== 'all' ? filterWarehouse : '') ||
+      warehouses.find((w) => w.isDefault)?.id ||
+      warehouses[0]?.id ||
+      '';
     setEditing(null);
     setSku(generateSku(categories[0]?.code || 'SKU'));
     setBarcode('');
     setName('');
     setCategoryId(categories[0]?.id || '');
-    setWarehouseId(warehouses.find((w) => w.isDefault)?.id || warehouses[0]?.id || '');
-    setSupplierId(suppliers[0]?.id || '');
+    setWarehouseId(defaultWh);
+    setSupplierId(
+      filterSupplier !== 'all' && filterSupplier !== '__none'
+        ? filterSupplier
+        : suppliers[0]?.id || ''
+    );
     setUnit('ชิ้น');
     setStockQty('0');
     setBinLocation('');
+    setAllocations(
+      defaultWh
+        ? [{ key: 'alloc-0', warehouseId: defaultWh, stockQty: '0', binLocation: '' }]
+        : []
+    );
+    setAddLocWarehouseId('');
+    setAddLocQty('0');
+    setAddLocBin('');
+    setAddLocError('');
     setStatus('active');
     setNotes('');
     setFieldErrors({});
     setModalOpen(true);
-  }, [canManage, categories, warehouses, suppliers]);
+  }, [canManage, categories, warehouses, suppliers, filterWarehouse, filterSupplier]);
 
   useHotkeyN(
     !modalOpen && !quickAdjust && !importModalOpen && !selectionMode && canManage,
@@ -372,27 +425,89 @@ export const ProductsView: React.FC = () => {
     setUnit(item.unit);
     setStockQty(String(item.stockQty));
     setBinLocation(item.binLocation || '');
+    setAllocations([]);
+    const usedIds = new Set(getProductStockBreakdown(item.id).map((b) => b.warehouseId));
+    if (item.warehouseId) usedIds.add(item.warehouseId);
+    const nextAvailableWh = warehouses.find((w) => !usedIds.has(w.id))?.id || '';
+    setAddLocWarehouseId(nextAvailableWh);
+    setAddLocQty('0');
+    setAddLocBin('');
+    setAddLocError('');
     setStatus(item.status);
     setNotes(item.notes || '');
     setFieldErrors({});
     setModalOpen(true);
   };
 
+  const handleAssignLocation = async () => {
+    if (!editing) return;
+    if (!addLocWarehouseId) {
+      setAddLocError('กรุณาเลือกจุดจัดเก็บ');
+      return;
+    }
+    const parsedQty = addLocQty.trim() === '' ? 0 : Number(addLocQty);
+    if (!Number.isInteger(parsedQty) || parsedQty < 0) {
+      setAddLocError('กรุณาระบุจำนวนเต็มตั้งแต่ 0 ขึ้นไป');
+      return;
+    }
+    setAddLocError('');
+    await addLocAction.run(async () => {
+      const res = await assignProductWarehouseStock({
+        productId: editing.id,
+        warehouseId: addLocWarehouseId,
+        stockQty: parsedQty,
+        binLocation: addLocBin || undefined,
+      });
+      if (!res.ok) {
+        setAddLocError(res.error || 'ไม่สามารถเพิ่มจุดจัดเก็บได้');
+        return;
+      }
+      const nextUsedIds = new Set(getProductStockBreakdown(editing.id).map((b) => b.warehouseId));
+      nextUsedIds.add(addLocWarehouseId);
+      const nextAvail = warehouses.find((w) => !nextUsedIds.has(w.id))?.id || '';
+      setAddLocWarehouseId(nextAvail);
+      setAddLocQty('0');
+      setAddLocBin('');
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const validAllocs =
+      !editing && warehouses.length > 0
+        ? allocations
+            .filter((row) => Boolean(row.warehouseId))
+            .map((row) => ({
+              warehouseId: row.warehouseId,
+              stockQty: row.stockQty.trim() === '' ? 0 : Number(row.stockQty),
+              binLocation: row.binLocation.trim() || undefined,
+            }))
+        : [];
+    const totalAllocQty = validAllocs.reduce(
+      (sum, row) => sum + (Number.isFinite(row.stockQty) ? row.stockQty : 0),
+      0
+    );
+    const hasInvalidAlloc = validAllocs.some(
+      (row) => !Number.isInteger(row.stockQty) || row.stockQty < 0
+    );
+    if (!editing && hasInvalidAlloc) {
+      setFieldErrors({ stockQty: 'ยอดตั้งต้นในแต่ละจุดจัดเก็บต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป' });
+      return;
+    }
+
     const res = validateWithSchema(productFormSchema, {
       sku,
       barcode: barcode || undefined,
       name,
       categoryId: categoryId || undefined,
-      warehouseId: warehouseId || undefined,
+      warehouseId: (!editing && validAllocs[0]?.warehouseId) || warehouseId || undefined,
       supplierId: supplierId || undefined,
       unit,
       costPrice: editing ? editing.costPrice : 0,
       sellingPrice: editing ? editing.sellingPrice : 0,
-      stockQty: stockQty.trim() === '' ? 0 : Number(stockQty),
+      stockQty: !editing && validAllocs.length > 0 ? totalAllocQty : stockQty.trim() === '' ? 0 : Number(stockQty),
       minStock: editing ? editing.minStock : 0,
-      binLocation: binLocation || undefined,
+      binLocation: (!editing && validAllocs[0]?.binLocation) || binLocation || undefined,
       status,
       notes: notes || undefined,
     });
@@ -405,6 +520,7 @@ export const ProductsView: React.FC = () => {
       const saved = saveProduct({
         id: editing?.id,
         ...res.data,
+        warehouseAllocations: !editing && validAllocs.length > 0 ? validAllocs : undefined,
       });
       if (!saved.ok) {
         setFieldErrors({ sku: saved.error || 'บันทึกไม่สำเร็จ' });
@@ -451,6 +567,14 @@ export const ProductsView: React.FC = () => {
         const q = query.trim().toLowerCase();
         const exportList = products.filter((p) => {
           if (filterCat !== 'all' && p.categoryId !== filterCat) return false;
+          if (filterSupplier === '__none' && p.supplierId) return false;
+          if (
+            filterSupplier !== 'all' &&
+            filterSupplier !== '__none' &&
+            p.supplierId !== filterSupplier
+          ) {
+            return false;
+          }
           if (filterWarehouse !== 'all') {
             const inWh =
               pwsByProductAndWh.has(`${p.id}::${filterWarehouse}`) ||
@@ -564,7 +688,7 @@ export const ProductsView: React.FC = () => {
 
       {/* Filter Toolbar */}
       <div className="ks-card p-3.5 space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           <SearchInput
             value={query}
             onChange={setQuery}
@@ -595,6 +719,20 @@ export const ProductsView: React.FC = () => {
             {warehouses.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filterSupplier}
+            onChange={(e) => setFilterSupplier(e.target.value)}
+            aria-label="กรองตามซัพพลายเออร์"
+            className="ks-input text-xs sm:text-sm"
+          >
+            <option value="all">ทุกซัพพลายเออร์ ({suppliers.length})</option>
+            <option value="__none">— ไม่ระบุซัพพลายเออร์ —</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
               </option>
             ))}
           </select>
@@ -679,11 +817,12 @@ export const ProductsView: React.FC = () => {
         query.trim().length > 0 ||
         filterStatus !== 'all' ||
         filterCat !== 'all' ||
-        filterWarehouse !== 'all' ? (
+        filterWarehouse !== 'all' ||
+        filterSupplier !== 'all' ? (
           <EmptyState
             variant="no-results"
             title="ไม่พบรายการสินค้าตามเงื่อนไขที่ค้นหา"
-            description="ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองสถานะ หมวดหมู่ และจุดจัดเก็บเพื่อดูสินค้าทั้งหมด"
+            description="ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองสถานะ หมวดหมู่ จุดจัดเก็บ และซัพพลายเออร์เพื่อดูสินค้าทั้งหมด"
             action={
               <button
                 type="button"
@@ -692,6 +831,7 @@ export const ProductsView: React.FC = () => {
                   setFilterStatus('all');
                   setFilterCat('all');
                   setFilterWarehouse('all');
+                  setFilterSupplier('all');
                 }}
                 className="ks-btn-secondary px-3.5 py-1.5 text-xs"
               >
@@ -904,8 +1044,14 @@ export const ProductsView: React.FC = () => {
                         {filterWarehouse !== 'all'
                           ? whMap.get(filterWarehouse)?.name || '-'
                           : wh?.name || '-'}
-                        {item.binLocation ? ` · ช่อง ${item.binLocation}` : ''}
+                        {displayStock.binLocation ? ` · ช่อง ${displayStock.binLocation}` : ''}
                       </div>
+                      {item.supplierId && supMap.get(item.supplierId) && (
+                        <div className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] text-(--text-muted) max-w-[200px]">
+                          <Truck size={10} className="shrink-0" />
+                          <span className="truncate">{supMap.get(item.supplierId)?.name}</span>
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right font-mono-num">
                       {displayStock.previous !== undefined ? (
@@ -1111,6 +1257,12 @@ export const ProductsView: React.FC = () => {
                         </div>
                       );
                     })()}
+                    {item.supplierId && supMap.get(item.supplierId) && (
+                      <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-(--text-muted) max-w-full">
+                        <Truck size={11} className="shrink-0" />
+                        <span className="truncate">{supMap.get(item.supplierId)?.name}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-3 border-t border-(--border-hairline) space-y-2.5">
@@ -1296,6 +1448,21 @@ export const ProductsView: React.FC = () => {
                 />
               </div>
             </div>
+            {existingSkuMatch && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-(--border-hairline) bg-(--pastel-slate-bg) px-3 py-2 text-xs text-(--pastel-slate-text)">
+                <div className="min-w-0">
+                  พบสินค้า <span className="font-mono-num font-semibold">{existingSkuMatch.sku}</span>{' '}
+                  (&ldquo;{existingSkuMatch.name}&rdquo;) ในคลังนี้แล้ว — หากต้องการเก็บแยกอีกจุดจัดเก็บ (แยกสต็อกกัน) ให้กดจัดการจุดจัดเก็บแทน
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openEditModal(existingSkuMatch)}
+                  className="ks-btn-secondary px-2.5 py-1 text-[11px] shrink-0"
+                >
+                  จัดการแยกจุดจัดเก็บ
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Section 2: Classification & Location */}
@@ -1368,39 +1535,133 @@ export const ProductsView: React.FC = () => {
             <div className="text-[11px] font-semibold uppercase tracking-wider text-(--text-muted)">
               สต็อกและหน่วยนับ
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="flex items-center justify-between gap-1 text-xs font-medium text-(--text-secondary) mb-1">
-                  <span className="inline-flex items-center gap-1">
-                    {editing ? 'ยอดคงเหลือ' : 'ยอดตั้งต้น'}
-                    {editing && <Lock size={11} className="text-(--text-muted)" />}
+
+            {!editing && warehouses.length > 0 ? (
+              <div className="space-y-2 rounded-lg border border-(--border-hairline) bg-(--bg-subtle)/50 p-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-medium text-(--text-primary) inline-flex items-center gap-1.5">
+                    <MapPin size={13} className="text-(--pastel-slate-text)" />
+                    จุดจัดเก็บ &amp; ยอดตั้งต้น (เพิ่มได้หลายจุด แยกสต็อกกัน)
                   </span>
-                  {editing && canAnyStockAction && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = editing;
-                        setModalOpen(false);
-                        openQuickAdjust(
-                          target,
-                          canStockAdjust ? 'ADJUST' : canStockIn ? 'IN' : 'OUT'
-                        );
-                      }}
-                      className="text-[11px] font-medium text-(--pastel-slate-text) hover:underline inline-flex items-center gap-0.5"
-                    >
-                      <ArrowLeftRight size={10} />
-                      ปรับยอดสต็อก
-                    </button>
+                  {allocations.length > 1 && (
+                    <span className="ks-badge ks-badge-info font-mono-num text-[10.5px]">
+                      รวมตั้งต้น{' '}
+                      {formatNumber(
+                        allocations.reduce((sum, r) => sum + (Number(r.stockQty) || 0), 0)
+                      )}{' '}
+                      {unit || 'ชิ้น'} ({allocations.length} จุด)
+                    </span>
                   )}
-                </label>
-                {editing ? (
-                  <Tooltip content="ไม่สามารถแก้ยอดคงเหลือโดยตรงได้ เพื่อรักษาความถูกต้องของบัญชีสต็อก กรุณาใช้ปุ่มปรับยอดสต็อก">
-                    <div className="ks-input font-mono-num bg-(--bg-subtle) text-(--text-secondary) cursor-not-allowed flex items-center justify-between">
-                      <span>{formatNumber(editing.stockQty)}</span>
-                      <span className="text-[11px] text-(--text-muted)">{editing.unit}</span>
-                    </div>
-                  </Tooltip>
-                ) : (
+                </div>
+
+                <div className="space-y-2">
+                  {allocations.map((row, idx) => {
+                    const chosenElsewhere = new Set(
+                      allocations.filter((_, i) => i !== idx).map((r) => r.warehouseId)
+                    );
+                    return (
+                      <div
+                        key={row.key}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                      >
+                        <select
+                          value={row.warehouseId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAllocations((prev) =>
+                              prev.map((a, i) => (i === idx ? { ...a, warehouseId: val } : a))
+                            );
+                          }}
+                          aria-label={`จุดจัดเก็บแถวที่ ${idx + 1}`}
+                          className="ks-input py-1.5 text-xs sm:col-span-5"
+                        >
+                          {warehouses.map((w) => (
+                            <option
+                              key={w.id}
+                              value={w.id}
+                              disabled={chosenElsewhere.has(w.id)}
+                            >
+                              {w.name} ({w.code})
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={0}
+                          value={row.stockQty}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAllocations((prev) =>
+                              prev.map((a, i) => (i === idx ? { ...a, stockQty: val } : a))
+                            );
+                          }}
+                          placeholder="ยอดตั้งต้น"
+                          aria-label={`ยอดตั้งต้นแถวที่ ${idx + 1}`}
+                          className="ks-input py-1.5 text-xs font-mono-num sm:col-span-3"
+                        />
+                        <input
+                          type="text"
+                          value={row.binLocation}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAllocations((prev) =>
+                              prev.map((a, i) => (i === idx ? { ...a, binLocation: val } : a))
+                            );
+                          }}
+                          placeholder="ช่องวาง (เช่น A-01)"
+                          aria-label={`ช่องวางแถวที่ ${idx + 1}`}
+                          className="ks-input py-1.5 text-xs font-mono-num sm:col-span-3"
+                        />
+                        <div className="sm:col-span-1 flex justify-end">
+                          {allocations.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAllocations((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label="ลบจุดจัดเก็บนี้"
+                              className="ks-btn-ghost p-1.5 hover:text-(--pastel-rose-text)"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {allocations.length < warehouses.length && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const used = new Set(allocations.map((a) => a.warehouseId));
+                      const nextWh = warehouses.find((w) => !used.has(w.id));
+                      if (!nextWh) return;
+                      setAllocations((prev) => [
+                        ...prev,
+                        {
+                          key: `alloc-${Date.now()}-${prev.length}`,
+                          warehouseId: nextWh.id,
+                          stockQty: '0',
+                          binLocation: '',
+                        },
+                      ]);
+                    }}
+                    className="ks-btn-secondary px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+                  >
+                    <Plus size={12} />
+                    เพิ่มจุดจัดเก็บอื่น
+                  </button>
+                )}
+                <FieldError message={fieldErrors.stockQty} />
+              </div>
+            ) : !editing ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-(--text-secondary) mb-1">
+                    ยอดตั้งต้น
+                  </label>
                   <input
                     type="number"
                     value={stockQty}
@@ -1408,8 +1669,199 @@ export const ProductsView: React.FC = () => {
                     placeholder="0"
                     className="ks-input font-mono-num"
                   />
-                )}
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-(--text-secondary) mb-1">
+                    ช่องวาง (Bin / Shelf)
+                  </label>
+                  <input
+                    type="text"
+                    value={binLocation}
+                    onChange={(e) => setBinLocation(e.target.value)}
+                    placeholder="เช่น A-01"
+                    className="ks-input font-mono-num"
+                  />
+                </div>
               </div>
+            ) : null}
+
+            {editing && (() => {
+              const liveProduct = products.find((p) => p.id === editing.id) || editing;
+              const breakdown = getProductStockBreakdown(liveProduct.id);
+              const assignedIds = new Set(breakdown.map((b) => b.warehouseId));
+              const availableWarehouses = warehouses.filter((w) => !assignedIds.has(w.id));
+              return (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="flex items-center justify-between gap-1 text-xs font-medium text-(--text-secondary) mb-1">
+                        <span className="inline-flex items-center gap-1">
+                          ยอดคงเหลือรวม
+                          <Lock size={11} className="text-(--text-muted)" />
+                        </span>
+                        {canAnyStockAction && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalOpen(false);
+                              openQuickAdjust(
+                                liveProduct,
+                                canStockAdjust ? 'ADJUST' : canStockIn ? 'IN' : 'OUT'
+                              );
+                            }}
+                            className="text-[11px] font-medium text-(--pastel-slate-text) hover:underline inline-flex items-center gap-0.5"
+                          >
+                            <ArrowLeftRight size={10} />
+                            ปรับยอดสต็อก
+                          </button>
+                        )}
+                      </label>
+                      <Tooltip content="ยอดรวมจากทุกจุดจัดเก็บ หากต้องการเพิ่มหรือปรับยอดให้ทำแยกตามจุดจัดเก็บด้านล่าง">
+                        <div className="ks-input font-mono-num bg-(--bg-subtle) text-(--text-secondary) cursor-not-allowed flex items-center justify-between">
+                          <span>{formatNumber(liveProduct.stockQty)}</span>
+                          <span className="text-[11px] text-(--text-muted)">{liveProduct.unit}</span>
+                        </div>
+                      </Tooltip>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-(--text-secondary) mb-1">
+                        ช่องวางหลัก (Bin / Shelf)
+                      </label>
+                      <input
+                        type="text"
+                        value={binLocation}
+                        onChange={(e) => setBinLocation(e.target.value)}
+                        placeholder="เช่น A-01"
+                        className="ks-input font-mono-num"
+                      />
+                    </div>
+                  </div>
+
+                  {warehouses.length > 0 && (
+                    <div className="rounded-lg border border-(--border-hairline) bg-(--bg-subtle)/50 p-3 space-y-2.5">
+                      <div className="text-xs font-medium text-(--text-primary) inline-flex items-center gap-1.5">
+                        <MapPin size={13} className="text-(--pastel-slate-text)" />
+                        สต็อกแยกตามจุดจัดเก็บ ({breakdown.length} จุด)
+                      </div>
+
+                      {breakdown.length > 0 ? (
+                        <div className="divide-y divide-(--border-hairline) rounded-md border border-(--border-hairline) bg-(--bg-surface)">
+                          {breakdown.map((b) => (
+                            <div
+                              key={b.warehouseId}
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-medium text-(--text-primary)">
+                                  {b.warehouseName}
+                                </span>
+                                {b.binLocation && (
+                                  <span className="ml-1.5 text-[11px] font-mono-num text-(--text-muted)">
+                                    · ช่อง {b.binLocation}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono-num font-semibold text-(--text-primary)">
+                                  {formatNumber(b.stockQty)} {liveProduct.unit}
+                                  {b.previousStockQty !== undefined && (
+                                    <span className="ml-1 font-normal text-[11px] text-(--text-muted)">
+                                      (เดิม {formatNumber(b.previousStockQty)})
+                                    </span>
+                                  )}
+                                </span>
+                                {canAnyStockAction && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setModalOpen(false);
+                                      openQuickAdjust(
+                                        liveProduct,
+                                        canStockAdjust ? 'ADJUST' : canStockIn ? 'IN' : 'OUT',
+                                        b.warehouseId
+                                      );
+                                    }}
+                                    className="ks-btn-secondary px-2 py-0.5 text-[11px]"
+                                  >
+                                    ปรับยอด
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-(--text-muted)">
+                          ยังไม่ได้ผูกจุดจัดเก็บ สามารถเพิ่มเข้าจุดจัดเก็บด้านล่างได้ทันที
+                        </p>
+                      )}
+
+                      {availableWarehouses.length > 0 && (
+                        <div className="pt-2 border-t border-(--border-hairline) space-y-2">
+                          <div className="text-[11px] font-medium text-(--text-secondary)">
+                            + เพิ่มสินค้านี้เข้าจุดจัดเก็บอื่น (แยกสต็อกกัน)
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <select
+                              value={addLocWarehouseId}
+                              onChange={(e) => {
+                                setAddLocWarehouseId(e.target.value);
+                                setAddLocError('');
+                              }}
+                              aria-label="เลือกจุดจัดเก็บที่จะเพิ่ม"
+                              className="ks-input py-1.5 text-xs sm:col-span-5"
+                            >
+                              <option value="">— เลือกจุดจัดเก็บ —</option>
+                              {availableWarehouses.map((w) => (
+                                <option key={w.id} value={w.id}>
+                                  {w.name} ({w.code})
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              min={0}
+                              value={addLocQty}
+                              onChange={(e) => {
+                                setAddLocQty(e.target.value);
+                                setAddLocError('');
+                              }}
+                              placeholder="จำนวน"
+                              aria-label="จำนวนเริ่มต้นสำหรับจุดจัดเก็บใหม่"
+                              className="ks-input py-1.5 text-xs font-mono-num sm:col-span-2"
+                            />
+                            <input
+                              type="text"
+                              value={addLocBin}
+                              onChange={(e) => setAddLocBin(e.target.value)}
+                              placeholder="ช่องวาง"
+                              aria-label="ช่องวางสำหรับจุดจัดเก็บใหม่"
+                              className="ks-input py-1.5 text-xs font-mono-num sm:col-span-3"
+                            />
+                            <button
+                              type="button"
+                              disabled={addLocAction.loading}
+                              onClick={() => void handleAssignLocation()}
+                              className="ks-btn-secondary py-1.5 px-2.5 text-xs font-medium sm:col-span-2 inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                            >
+                              {addLocAction.loading ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <Plus size={12} />
+                              )}
+                              เพิ่มจุด
+                            </button>
+                          </div>
+                          <FieldError message={addLocError} />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <FormLabel required>หน่วยนับ</FormLabel>
                 <input
@@ -1420,18 +1872,6 @@ export const ProductsView: React.FC = () => {
                   className="ks-input"
                 />
                 <FieldError message={fieldErrors.unit} />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-(--text-secondary) mb-1">
-                  ช่องวาง (Bin / Shelf)
-                </label>
-                <input
-                  type="text"
-                  value={binLocation}
-                  onChange={(e) => setBinLocation(e.target.value)}
-                  placeholder="เช่น A-01"
-                  className="ks-input font-mono-num"
-                />
               </div>
               <div>
                 <label className="block text-xs font-medium text-(--text-secondary) mb-1">
